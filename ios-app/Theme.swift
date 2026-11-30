@@ -350,14 +350,13 @@ struct AppBackground: View {
 /// The container every section sits in.
 struct PanelCard<Content: View>: View {
     /// Inner padding: 20 by default; tight list rows use 16.
-    var padding: CGFloat = 16
+    var padding: CGFloat = 12
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(padding)
-            .cardSurface(in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 }
 
@@ -1156,13 +1155,11 @@ struct BrandHeader<Accessory: View>: View {
         let layout = isRow ? AnyLayout(HStackLayout(spacing: 16))
                            : AnyLayout(VStackLayout(spacing: 16))
         layout {
-            glyph
-                .frame(width: glyphSide, height: glyphSide)
             VStack(alignment: alignment, spacing: 8) {
                 VStack(alignment: alignment, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(title)
-                            .font((isRow ? Font.title : .largeTitle).weight(.semibold))
+                            .font(.title2.weight(.semibold))
                         if beta { BetaBadge() }
                     }
                     if let subtitle {
