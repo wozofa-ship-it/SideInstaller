@@ -582,10 +582,6 @@ struct DownloadsListView: View {
     var body: some View {
         VStack(spacing: 12) {
             // 0.9.187：五 tab 全部用 BrandHeader（应用/源/文件页已有）。
-            BrandHeader(icon: "arrow.down.circle", title: L("Download")) {
-                EmptyView()
-            }
-            .padding(.horizontal, 20)
             // U1 (0.9.148): search + sort above the list (SourcesView 同款：
             // SearchBar 在 List 外，键盘与行重绘互不干扰）。
             SearchBar(text: $searchText, placeholder: L("搜索"))
