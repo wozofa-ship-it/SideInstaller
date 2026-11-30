@@ -2257,8 +2257,14 @@ struct LocationView: View {
         request.naturalLanguageQuery = text
         Task {
             defer { isSearching = false }
-            guard let response = try? await MKLocalSearch(request: request).start(),
-                  let first = response.mapItems.first else {
+            let response: MKLocalSearch.Response
+            do {
+                response = try await MKLocalSearch(request: request).start()
+            } catch {
+                manager.lastError = ErrorHelp.explained(error.localizedDescription)
+                return
+            }
+            guard let first = response.mapItems.first else {
                 manager.lastError = ErrorHelp.explained(L("Nothing found for “%@”.", text))
                 return
             }
