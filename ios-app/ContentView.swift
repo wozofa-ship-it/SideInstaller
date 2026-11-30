@@ -360,8 +360,8 @@ struct ContentView: View {
     // MARK: Header
 
     private var header: some View {
-        BrandHeader(icon: "arrow.down.app.fill", image: "AppLogo", title: "SideInstaller 🅥",
-                    animateIcon: engine.isRunning) {
+        HStack {
+            Spacer(minLength: 0)
             statusPill
                 .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .top)))
                 .id(statusPillID)
@@ -669,7 +669,6 @@ struct ContentView: View {
             // 0.9.188：卡内间距走共享 token，与 advancedSection /
             // progressContent 对齐（原字面 12，值不动）。
             VStack(alignment: .leading, spacing: Theme.spacingSmall) {
-                SectionTitle(title: L("Install"), systemImage: "square.and.arrow.down")
                 quotaRow
                 capabilitiesInlineRow
                 // P1-1 (0.9.186): the preflight checklist, on the page
