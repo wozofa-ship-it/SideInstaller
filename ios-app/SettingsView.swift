@@ -130,11 +130,8 @@ struct SettingsView: View {
         NavigationStack {
             ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 10) {
                     // 0.9.187: five tabs all use BrandHeader (Apps/Sources/Files/Downloads 同构).
-                    BrandHeader(icon: "gearshape", title: L("Settings")) {
-                        EmptyView()
-                    }
                     accountSection.id("account")
                 enterpriseSection
                 toolsSection
@@ -151,7 +148,7 @@ struct SettingsView: View {
                     logSection.id("activityLog")
                     aboutSection
                 }
-                .padding(20)
+                .padding(16)
             }
             .background(AppBackground())
             .sheet(item: $editorTarget) { AccountEditor(target: $0) }
@@ -239,7 +236,10 @@ struct SettingsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionTitle(title: title, systemImage: systemImage)
-            PanelCard { content() }
+            VStack(alignment: .leading, spacing: 10) { content() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+            Divider()
             footer()
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
