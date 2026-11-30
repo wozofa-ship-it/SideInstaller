@@ -7,6 +7,13 @@ import Foundation
 /// Uses the pt-BR terms iOS shows (Ajustes, Arquivos, Tela de Início).
 
 let portugueseStrings: [String: String] = [
+    "Search for a place or enter latitude, longitude": "Busque um lugar ou insira latitude e longitude",
+    "This file or folder is protected.": "Este arquivo ou pasta está protegido.",
+    "当前目录没有可清理的空文件夹。": "A pasta atual não contém pastas vazias para remover.",
+    "描述文件无效：找不到有效期或内置证书。": "Perfil inválido: falta a data de expiração ou o certificado incorporado.",
+    "无法读取证书有效期，请重新导入。": "Não foi possível ler a validade do certificado. Importe-o novamente.",
+    "清理空文件夹": "Remover pastas vazias",
+    "证书或描述文件为空、不可读取，或超过 16 MB。": "O certificado ou perfil está vazio, ilegível ou excede 16 MB.",
 
     // MARK: - Shared
 

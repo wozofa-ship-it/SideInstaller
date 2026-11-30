@@ -47,8 +47,12 @@ enum EnterpriseCertStore {
     }
     static var hasP12: Bool { FileManager.default.fileExists(atPath: p12URL.path) }
     static var hasProvision: Bool { FileManager.default.fileExists(atPath: provisionURL.path) }
+    private static let credentialLock = NSRecursiveLock()
+
     static var password: String {
         get {
+            credentialLock.lock()
+            defer { credentialLock.unlock() }
             // S10：钥匙串写失败进 fallback 后，即使钥匙串里有
             // 旧条目，getter 也要先认新密码——以前先读钥匙串、
             // 有值直接返回，改密场景下界面显示新密码、签名实际
@@ -84,6 +88,8 @@ enum EnterpriseCertStore {
             return ""
         }
         set {
+            credentialLock.lock()
+            defer { credentialLock.unlock() }
             UserDefaults.standard.removeObject(forKey: "CZFEnterpriseCertPassword")
             memoryFallbackProfileID = activeProfileIDValue
             if newValue.isEmpty {
@@ -163,11 +169,48 @@ enum EnterpriseCertStore {
         SecItemDelete(keychainQuery(account: account) as CFDictionary)
     }
 
-    static func importP12(from url: URL) throws {
-        try Data(contentsOf: url).write(to: p12URL, options: .atomic)
+    // Keep malformed document-picker inputs from allocating unbounded memory.
+    private static let maximumCredentialSize = 16 * 1024 * 1024
+
+    static func readCredential(_ url: URL) throws -> Data {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, let size = values.fileSize, size > 0,
+              size <= maximumCredentialSize else {
+            throw EngineError.message(L("证书或描述文件为空、不可读取，或超过 16 MB。"))
+        }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        guard let data = try handle.read(upToCount: maximumCredentialSize + 1),
+              data.count == size, data.count <= maximumCredentialSize else {
+            throw EngineError.message(L("证书或描述文件为空、不可读取，或超过 16 MB。"))
+        }
+        return data
     }
+
+    private static func provisionDictionary(from data: Data) -> [String: Any]? {
+        guard let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8),
+                                   in: start.upperBound..<data.endIndex) else { return nil }
+        let xml = data[start.lowerBound..<end.upperBound]
+        return (try? PropertyListSerialization.propertyList(from: xml, format: nil)) as? [String: Any]
+    }
+
+    private static func readProvisionForImport(_ url: URL) throws -> Data {
+        let data = try readCredential(url)
+        guard let profile = provisionDictionary(from: data),
+              let certificates = profile["DeveloperCertificates"] as? [Data], !certificates.isEmpty,
+              profile["ExpirationDate"] is Date else {
+            throw EngineError.message(L("描述文件无效：找不到有效期或内置证书。"))
+        }
+        return data
+    }
+
+    static func importP12(from url: URL) throws {
+        try readCredential(url).write(to: p12URL, options: .atomic)
+    }
+
     static func importProvision(from url: URL) throws {
-        try Data(contentsOf: url).write(to: provisionURL, options: .atomic)
+        try readProvisionForImport(url).write(to: provisionURL, options: .atomic)
     }
 
     // MARK: - 多证书库（profile）
@@ -208,6 +251,8 @@ enum EnterpriseCertStore {
     /// 只读显式旧路径，不走 p12URL/certInfo（那两条会解析到
     /// 激活 profile，迁移里调它们就递归了）。
     private static func migrateIfNeeded() {
+        credentialLock.lock()
+        defer { credentialLock.unlock() }
         let fm = FileManager.default
         guard !fm.fileExists(atPath: indexURL.path) else { return }
         let oldP12 = dir.appendingPathComponent("cert.p12")
@@ -220,10 +265,10 @@ enum EnterpriseCertStore {
         do {
             try fm.createDirectory(at: pdir, withIntermediateDirectories: true)
             if hasOldP12 {
-                try Data(contentsOf: oldP12).write(to: pdir.appendingPathComponent("cert.p12"), options: .atomic)
+                try readCredential(oldP12).write(to: pdir.appendingPathComponent("cert.p12"), options: .atomic)
             }
             if hasOldProvision {
-                try Data(contentsOf: oldProvision).write(to: pdir.appendingPathComponent("profile.mobileprovision"), options: .atomic)
+                try readCredential(oldProvision).write(to: pdir.appendingPathComponent("profile.mobileprovision"), options: .atomic)
             }
         } catch {
             try? fm.removeItem(at: pdir)
@@ -235,7 +280,7 @@ enum EnterpriseCertStore {
         let oldPassword = keychainRead(account: legacyKeychainAccount)
             ?? UserDefaults.standard.string(forKey: "CZFEnterpriseCertPassword") ?? ""
         if hasOldP12,
-           let data = try? Data(contentsOf: oldP12),
+           let data = try? readCredential(oldP12),
            let certName = certName(p12Data: data, password: oldPassword), !certName.isEmpty {
             name = certName
         } else if hasOldProvision,
@@ -287,6 +332,8 @@ enum EnterpriseCertStore {
     }
 
     static func setActiveProfile(_ profile: EnterpriseCertProfile) {
+        credentialLock.lock()
+        defer { credentialLock.unlock() }
         UserDefaults.standard.set(profile.id.uuidString, forKey: activeProfileIDKey)
         memoryFallback = nil
         memoryFallbackValid = false
@@ -298,22 +345,25 @@ enum EnterpriseCertStore {
     /// 退到描述文件名，再退到“证书 N”；建好就切成激活，密码
     /// 写进新 profile 的钥匙串 account（空密码就不写，证书组
     /// 里再填）。配对检查这里不做——没密码时查不出来，签名
-    /// 时 validateForSigning 自会拦对不上的。
+    /// 时 signingMaterial 自会拦对不上的。
     static func importProfile(p12: URL, provision: URL, p12Password: String) throws -> EnterpriseCertProfile {
+        let p12Data = try readCredential(p12)
+        let provisionData = try readProvisionForImport(provision)
+        credentialLock.lock()
+        defer { credentialLock.unlock() }
         migrateIfNeeded()
         let id = UUID()
         let pdir = profilesDir.appendingPathComponent(id.uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: pdir, withIntermediateDirectories: true)
-            try Data(contentsOf: p12).write(to: pdir.appendingPathComponent("cert.p12"), options: .atomic)
-            try Data(contentsOf: provision).write(to: pdir.appendingPathComponent("profile.mobileprovision"), options: .atomic)
+            try p12Data.write(to: pdir.appendingPathComponent("cert.p12"), options: .atomic)
+            try provisionData.write(to: pdir.appendingPathComponent("profile.mobileprovision"), options: .atomic)
         } catch {
             try? FileManager.default.removeItem(at: pdir)
             throw error
         }
         var name = ""
-        if let data = try? Data(contentsOf: pdir.appendingPathComponent("cert.p12")),
-           let certName = certName(p12Data: data, password: p12Password), !certName.isEmpty {
+        if let certName = certName(p12Data: p12Data, password: p12Password), !certName.isEmpty {
             name = certName
         } else if let pname = provisionInfo(at: pdir.appendingPathComponent("profile.mobileprovision"))?.name, !pname.isEmpty {
             name = pname
@@ -324,10 +374,7 @@ enum EnterpriseCertStore {
         var all = profiles()
         all.append(profile)
         saveProfiles(all)
-        UserDefaults.standard.set(id.uuidString, forKey: activeProfileIDKey)
-        memoryFallback = nil
-        memoryFallbackValid = false
-        memoryFallbackProfileID = nil
+        setActiveProfile(profile)
         if !p12Password.isEmpty {
             password = p12Password
         }
@@ -338,6 +385,8 @@ enum EnterpriseCertStore {
     /// 一起清；删的是激活的那张时，激活回落到剩下第一个，
     /// 一个不剩就清空激活（证书组回空状态）。
     static func removeProfile(_ profile: EnterpriseCertProfile) {
+        credentialLock.lock()
+        defer { credentialLock.unlock() }
         try? FileManager.default.removeItem(at: profileDir(for: profile))
         keychainDelete(account: "password-\(profile.id.uuidString)")
         if memoryFallbackProfileID == profile.id {
@@ -357,6 +406,8 @@ enum EnterpriseCertStore {
     }
 
     static func renameProfile(_ profile: EnterpriseCertProfile, to name: String) {
+        credentialLock.lock()
+        defer { credentialLock.unlock() }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         var all = profiles()
@@ -392,12 +443,8 @@ enum EnterpriseCertStore {
     /// 走这条（传 provisionURL），列表行里各 profile 的到期日
     /// 也走这条（传各 profile 自己的路径），不用切激活。
     static func provisionInfo(at url: URL) -> ProvisionInfo? {
-        guard let data = try? Data(contentsOf: url),
-              let start = data.range(of: Data("<?xml".utf8)),
-              let endMark = data.range(of: Data("</plist>".utf8)) else { return nil }
-        let xml = data[start.lowerBound..<endMark.upperBound]
-        guard let plist = try? PropertyListSerialization.propertyList(from: xml, format: nil),
-              let dict = plist as? [String: Any] else { return nil }
+        guard let data = try? readCredential(url),
+              let dict = provisionDictionary(from: data) else { return nil }
         return ProvisionInfo(name: dict["Name"] as? String ?? "",
                              teamName: dict["TeamName"] as? String ?? "",
                              teamID: (dict["TeamIdentifier"] as? [String])?.first ?? "",
@@ -489,10 +536,21 @@ enum EnterpriseCertStore {
 
     /// 用 Security 框架解开 .p12，取出证书与私钥的 DER（私钥是
     /// RSA 的 PKCS#1 形式，Rust 侧会包成 PKCS#8 再解析）。
+    private static func credentialSelection() -> (URL, String) {
+        credentialLock.lock()
+        defer { credentialLock.unlock() }
+        return (p12URL, password)
+    }
+
     static func identityDERs() throws -> (cert: Data, key: Data) {
-        let data = try Data(contentsOf: p12URL)
+        let (url, passphrase) = credentialSelection()
+        return try identityDERs(at: url, passphrase: passphrase)
+    }
+
+    private static func identityDERs(at url: URL, passphrase: String) throws -> (cert: Data, key: Data) {
+        let data = try readCredential(url)
         var items: CFArray?
-        let options: [String: Any] = [kSecImportExportPassphrase as String: password]
+        let options: [String: Any] = [kSecImportExportPassphrase as String: passphrase]
         let status = SecPKCS12Import(data as CFData, options as CFDictionary, &items)
         guard status == errSecSuccess,
               let array = items as? [[String: Any]],
@@ -526,9 +584,10 @@ enum EnterpriseCertStore {
     /// 本机直装的 TLS 服务用：直接拿 .p12 里现成的身份，
     /// 不经过 DER 来回倒（私钥是 RSA 还是 EC 都不用猜）。
     static func identity() throws -> SecIdentity {
-        let data = try Data(contentsOf: p12URL)
+        let (url, passphrase) = credentialSelection()
+        let data = try readCredential(url)
         var items: CFArray?
-        let options: [String: Any] = [kSecImportExportPassphrase as String: password]
+        let options: [String: Any] = [kSecImportExportPassphrase as String: passphrase]
         let status = SecPKCS12Import(data as CFData, options as CFDictionary, &items)
         guard status == errSecSuccess,
               let array = items as? [[String: Any]],
@@ -582,12 +641,8 @@ enum EnterpriseCertStore {
     /// 和 provisionInfo 同一套 plist 提取：描述文件是 CMS 套着
     /// plist，这里只取 plist 那段。读不出来返回 nil（不拦）。
     static var provisionDeveloperCertificates: [Data]? {
-        guard let data = try? Data(contentsOf: provisionURL),
-              let start = data.range(of: Data("<?xml".utf8)),
-              let endMark = data.range(of: Data("</plist>".utf8)) else { return nil }
-        let xml = data[start.lowerBound..<endMark.upperBound]
-        guard let plist = try? PropertyListSerialization.propertyList(from: xml, format: nil),
-              let dict = plist as? [String: Any] else { return nil }
+        guard let data = try? readCredential(provisionURL),
+              let dict = provisionDictionary(from: data) else { return nil }
         return dict["DeveloperCertificates"] as? [Data]
     }
 
@@ -601,30 +656,35 @@ enum EnterpriseCertStore {
         return devCerts.contains(certDER)
     }
 
-    /// 签名前校验（两条签名路共用：CertSigner 和 Engine 流水线）。
-    /// 只拦板上钉钉的档——过期，和证书与描述文件对不上（
-    /// 描述文件里根本没有这张证书，签出来的包装上去也装不上，
-    /// 不如签之前就明说）。解析不出来的项不拦，免得误杀能签的。
-    /// 证书对不上的判断走描述文件内嵌的证书列表：证书在列表里
-    /// 就说明团队也是同一家，不用再单独比团队名。
-    static func validateForSigning() throws {
+    /// Validate and return the exact credential bytes used by the signer.
+    static func signingMaterial() throws -> (cert: Data, key: Data, provision: Data) {
+        let (credentialURL, passphrase) = credentialSelection()
+        let profileURL = credentialURL.deletingLastPathComponent()
+            .appendingPathComponent("profile.mobileprovision")
+        let provision = try readCredential(profileURL)
+        guard let document = provisionDictionary(from: provision),
+              let expiration = document["ExpirationDate"] as? Date,
+              let certificates = document["DeveloperCertificates"] as? [Data],
+              !certificates.isEmpty else {
+            throw EngineError.message(L("描述文件无效：找不到有效期或内置证书。"))
+        }
         let now = Date()
-        if let expiration = provisionInfo?.expiration, expiration < now {
+        if expiration < now {
             throw EngineError.message(L("描述文件已过期（%@），签出来的包装上去也是闪退，先换一张没过期的描述文件。",
                                         expiration.formatted(date: .abbreviated, time: .omitted)))
         }
-        // p12 证书本身过期也要拦：以前只看描述文件，证书过期
-        // 时一路签完、到安装/启动才暴露。解不开（密码不对）时
-        // certInfo 为 nil，这里不拦，签名那步自会明说。
-        if let expiration = certInfo?.expiration, expiration < now {
-            throw EngineError.message(L("证书已过期（%@），签出来的包装上去也是闪退，先换一张没过期的证书。",
-                                        expiration.formatted(date: .abbreviated, time: .omitted)))
+        let identity = try identityDERs(at: credentialURL, passphrase: passphrase)
+        guard let certExpiration = X509Validity.notAfter(der: identity.cert) else {
+            throw EngineError.message(L("无法读取证书有效期，请重新导入。"))
         }
-        // p12 解不开（比如密码不对）时这里不重复报错：后面签
-        // 名那步的 identityDERs 会明说，校验直接跳过这一档。
-        if certMatchesProvision == false {
+        if certExpiration < now {
+            throw EngineError.message(L("证书已过期（%@），签出来的包装上去也是闪退，先换一张没过期的证书。",
+                                        certExpiration.formatted(date: .abbreviated, time: .omitted)))
+        }
+        guard certificates.contains(identity.cert) else {
             throw EngineError.message(L("描述文件里的证书和已导入的 .p12 对不上，签出来的包装上去也装不上，先换一张和这张证书配对的描述文件。"))
         }
+        return (identity.cert, identity.key, provision)
     }
 }
 
@@ -841,7 +901,7 @@ enum CertRevocationChecker {
     /// p12 导入时系统顺手建好的信任对象优先（链最全）；没有
     /// 就用证书本身加基础 X.509 策略现建一个。
     private static func currentTrust() -> SecTrust? {
-        let data = try? Data(contentsOf: EnterpriseCertStore.p12URL)
+        let data = try? EnterpriseCertStore.readCredential(EnterpriseCertStore.p12URL)
         var items: CFArray?
         let options: [String: Any] = [kSecImportExportPassphrase as String: EnterpriseCertStore.password]
         if let data,
@@ -1948,9 +2008,8 @@ enum CertSigner {
         guard EnterpriseCertStore.ready else {
             throw EngineError.message(L("企业证书材料不齐：需要 .p12、描述文件和证书密码。"))
         }
-        try EnterpriseCertStore.validateForSigning()
         return try await Task.detached(priority: .userInitiated) {
-            let (certDER, keyDER) = try EnterpriseCertStore.identityDERs()
+            let (certDER, keyDER, provision) = try EnterpriseCertStore.signingMaterial()
             let fm = FileManager.default
             let tmp = fm.temporaryDirectory
                 .appendingPathComponent("EnterpriseSign-\(UUID().uuidString)", isDirectory: true)
@@ -1960,6 +2019,8 @@ enum CertSigner {
             let keyPath = tmp.appendingPathComponent("key.der")
             try certDER.write(to: certPath)
             try keyDER.write(to: keyPath)
+            let provisionPath = tmp.appendingPathComponent("profile.mobileprovision")
+            try provision.write(to: provisionPath)
             var iconPath: String? = nil
             if let icon = mods.pngIconData() {
                 let path = tmp.appendingPathComponent("icon.png")
@@ -1981,7 +2042,7 @@ enum CertSigner {
             var signed: UnsafeMutablePointer<CChar>?
             var error: UnsafeMutablePointer<CChar>?
             let rc = si_sign_ipa_with_cert_ex(signIPA.path, certPath.path, keyPath.path,
-                                              EnterpriseCertStore.provisionURL.path,
+                                              provisionPath.path,
                                               json, &signed, &error)
             if rc != 0 {
                 let msg = error.map { String(cString: $0) } ?? "rc=\(rc)"

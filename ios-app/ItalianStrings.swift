@@ -3,6 +3,13 @@ import Foundation
 /// Italian translations (same rules as `spanishStrings`).
 
 let italianStrings: [String: String] = [
+    "Search for a place or enter latitude, longitude": "Cerca un luogo o inserisci latitudine e longitudine",
+    "This file or folder is protected.": "Questo file o cartella è protetto.",
+    "当前目录没有可清理的空文件夹。": "La cartella corrente non contiene cartelle vuote da eliminare.",
+    "描述文件无效：找不到有效期或内置证书。": "Profilo non valido: manca la scadenza o il certificato incorporato.",
+    "无法读取证书有效期，请重新导入。": "Impossibile leggere la scadenza del certificato. Importalo di nuovo.",
+    "清理空文件夹": "Elimina cartelle vuote",
+    "证书或描述文件为空、不可读取，或超过 16 MB。": "Il certificato o il profilo è vuoto, illeggibile o supera 16 MB.",
 
     // MARK: - Shared
 

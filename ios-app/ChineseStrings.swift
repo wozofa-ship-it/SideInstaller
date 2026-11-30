@@ -5,6 +5,13 @@ import Foundation
 /// "revoke", and 你 for "you".
 
 let chineseStrings: [String: String] = [
+    "Search for a place or enter latitude, longitude": "搜索地点，或输入纬度和经度",
+    "This file or folder is protected.": "此文件或文件夹受保护。",
+    "当前目录没有可清理的空文件夹。": "当前目录没有可清理的空文件夹。",
+    "描述文件无效：找不到有效期或内置证书。": "描述文件无效：找不到有效期或内置证书。",
+    "无法读取证书有效期，请重新导入。": "无法读取证书有效期，请重新导入。",
+    "清理空文件夹": "清理空文件夹",
+    "证书或描述文件为空、不可读取，或超过 16 MB。": "证书或描述文件为空、不可读取，或超过 16 MB。",
 
     // MARK: - Shared
 

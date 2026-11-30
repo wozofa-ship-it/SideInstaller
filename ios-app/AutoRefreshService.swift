@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Foundation
 import UserNotifications
 
@@ -17,6 +18,7 @@ final class AutoRefreshService {
     /// 报错；原来是 warning（Engine.swift:4104），Swift 6 下会变 error。
     nonisolated static let enabledKey = "SIDAutoRefreshEnabled"
     private static let lastRoundKey = "SIDAutoRefreshLastRound"
+    private static let lastRoundResultKey = "SIDAutoRefreshLastRoundResult"
     private static let lastAlertKey = "SIDAutoRefreshLastAlert"
     private static let lastTickKey = "SIDAutoRefreshLastTick"
     /// B-1 (0.9.178): when the last patrol round reached a decision
@@ -39,6 +41,7 @@ final class AutoRefreshService {
     private let keepAlive = KeepAlive()
     private var loopTask: Task<Void, Never>?
     private var isRunning = false
+    private var patrolInProgress = false
 
     var isEnabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
 
@@ -63,6 +66,10 @@ final class AutoRefreshService {
     var lastRoundDate: Date? {
         let t = UserDefaults.standard.double(forKey: Self.lastRoundKey)
         return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    }
+
+    var lastRoundSucceeded: Bool? {
+        UserDefaults.standard.object(forKey: Self.lastRoundResultKey) as? Bool
     }
 
     /// 开关开着且巡检没在跑时启动：双保活＋巡检循环。重复调用无副作用。
@@ -100,29 +107,28 @@ final class AutoRefreshService {
             start()
         } else {
             stop()
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: SIDAutoRefresh.bgTaskIdentifier)
         }
     }
 
-    /// 立刻单跑一轮巡检（BGAppRefreshTask 把进程唤醒时用：
+    /// 立刻单跑一轮巡检（BGProcessingTask 把进程唤醒时用：
     /// 那时没有常驻循环可借，直接调巡检本体）。
     /// 返回值见 `tick`：后台唤醒凭它决定 `finish(true/false)`（C11）。
     func runCheck() async -> Bool {
-        await tick()
+        await tick(waitForRenewal: true)
     }
 
     // MARK: - 巡检
 
-    /// One patrol round. Returns whether the round reached a decision:
-    /// `true` when it checked the list and decided (nothing due, throttled,
-    /// a refresh started — and also "feature off" / "checked recently",
-    /// which are decisions, not failures); `false` only when a transient
-    /// blocker kept it from checking at all (tunnel down, list failed or
-    /// still loading, another refresh/install running). The background wake
-    /// uses this to decide `finish(true/false)` (C11).
-    private func tick() async -> Bool {
+    /// Report whether the patrol reached a decision. For a system wake
+    /// that starts renewal, report the result of the renewal itself.
+    private func tick(waitForRenewal: Bool = false) async -> Bool {
         let manager = SideloadedAppsManager.shared
         let engine = Engine.shared
         guard isEnabled else { return true }
+        guard !Task.isCancelled, !patrolInProgress else { return false }
+        patrolInProgress = true
+        defer { patrolInProgress = false }
         // B-3 (0.9.176): 批跑下载间隙 `isRunning` 也是 false——巡检
         // 放行会起跑续签、占住隧道，批跑后续项逐个撞
         // `guard !isRefreshing` 失败。返回 false（瞬时阻挡，与
@@ -227,7 +233,7 @@ final class AutoRefreshService {
             }
             loadTimedOut = !finished
         }
-        guard !manager.isRefreshing else { return false }
+        guard !Task.isCancelled, isEnabled, !manager.isRefreshing else { return false }
         if loadTimedOut {
             engine.log("Auto refresh: device list still loading after 20s, skipping this round.")
             return false
@@ -263,16 +269,23 @@ final class AutoRefreshService {
         // 最短间隔：上一轮自动续签在 6 小时内就不重复跑。
         let now = Date().timeIntervalSince1970
         let last = UserDefaults.standard.double(forKey: Self.lastRoundKey)
-        guard now - last >= Self.minRoundInterval else { return true }
+        let interval = lastRoundSucceeded == false ? Double(Self.checkInterval) / 1_000_000_000 : Self.minRoundInterval
+        guard now - last >= interval else { return true }
 
         engine.log("Auto refresh: \(dueIDs.count) app(s) due within 3 days; refreshing.")
-        manager.refreshAll(onlyBundleIDs: dueIDs)
-        // 确认这一轮真的开跑了才记冷却时间：refreshAll 若被别的守卫
-        // 静默拦下（没开跑），不白白等 6 小时，下一轮巡检还能重试。
-        if manager.isRefreshing {
-            UserDefaults.standard.set(now, forKey: Self.lastRoundKey)
+        guard let renewal = manager.refreshAll(onlyBundleIDs: dueIDs) else { return false }
+        UserDefaults.standard.set(now, forKey: Self.lastRoundKey)
+        UserDefaults.standard.removeObject(forKey: Self.lastRoundResultKey)
+        let outcome = await withTaskCancellationHandler {
+            await renewal.value
+        } onCancel: {
+            if waitForRenewal { renewal.cancel() }
         }
-        return true
+        let succeeded = outcome.failure == nil && !outcome.jobs.isEmpty
+            && outcome.refreshed == outcome.jobs.count
+        UserDefaults.standard.set(succeeded, forKey: Self.lastRoundResultKey)
+        engine.log("Auto refresh: completed \(outcome.refreshed) of \(outcome.jobs.count) apps.")
+        return succeeded
     }
 
     /// 隧道没通时没法续签；若已加载的清单显示有 App 今天/明天就过期，

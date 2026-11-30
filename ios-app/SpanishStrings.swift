@@ -5,6 +5,13 @@ import Foundation
 /// third-party UI names in English.
 
 let spanishStrings: [String: String] = [
+    "Search for a place or enter latitude, longitude": "Busca un lugar o introduce latitud y longitud",
+    "This file or folder is protected.": "Este archivo o carpeta está protegido.",
+    "当前目录没有可清理的空文件夹。": "La carpeta actual no contiene carpetas vacías que eliminar.",
+    "描述文件无效：找不到有效期或内置证书。": "Perfil no válido: falta la fecha de caducidad o el certificado integrado.",
+    "无法读取证书有效期，请重新导入。": "No se puede leer la fecha de caducidad del certificado. Vuelve a importarlo.",
+    "清理空文件夹": "Eliminar carpetas vacías",
+    "证书或描述文件为空、不可读取，或超过 16 MB。": "El certificado o el perfil está vacío, no se puede leer o supera los 16 MB.",
 
     // MARK: - Shared
 

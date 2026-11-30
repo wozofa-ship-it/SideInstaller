@@ -130,21 +130,20 @@ struct SettingsView: View {
         NavigationStack {
             ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 10) {
-                    // 0.9.187: five tabs all use BrandHeader (Apps/Sources/Files/Downloads 同构).
+                VStack(spacing: 16) {
                     accountSection.id("account")
-                enterpriseSection
-                toolsSection
-                languageSection
-                appearanceSection
-                soundsSection
-                tunnelSection
-                developerModeSection
-                autoRefreshSection
-                downloadsSection
-                ignoredUpdatesSection
-                anisetteSection
-                advancedSection
+                    enterpriseSection
+                    toolsSection
+                    autoRefreshSection
+                    tunnelSection
+                    developerModeSection
+                    anisetteSection
+                    downloadsSection
+                    ignoredUpdatesSection
+                    appearanceSection
+                    languageSection
+                    soundsSection
+                    advancedSection
                     logSection.id("activityLog")
                     aboutSection
                 }
@@ -864,7 +863,14 @@ struct SettingsView: View {
             // (B-2, 0.9.182: a bare "—" says nothing).
             if autoRefreshEnabled {
                 Text(lastPatrolText)
-                Text(lastRoundText)
+                HStack {
+                    Text(lastRoundText)
+                    if let succeeded = AutoRefreshService.shared.lastRoundSucceeded {
+                        Label(succeeded ? L("Succeeded") : L("Failed"),
+                              systemImage: succeeded ? "checkmark.circle" : "exclamationmark.circle")
+                            .foregroundStyle(succeeded ? Theme.positive : Theme.negative)
+                    }
+                }
             }
         }
     }
@@ -1222,34 +1228,31 @@ private struct ToolRow: View {
     var count: Int = 0
 
     var body: some View {
-        PanelCard {
-            HStack(spacing: 14) {
-                glyph
-                    .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                Text(title)
-                    .font(.headline)
-                if beta { BetaBadge() }
-                Spacer(minLength: 8)
-                if count > 0 {
-                    Text("\(count)")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(minWidth: 24, minHeight: 24)
-                        .padding(.horizontal, count > 9 ? 4 : 0)
-                        .background(Capsule().fill(Theme.warning))
-                        .accessibilityLabel(count == 1 ? L("%d update", count) : L("%d updates", count))
-                }
-                Image(systemName: "chevron.right")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.muted.opacity(0.6))
+        HStack(spacing: 12) {
+            glyph
+                .frame(width: 32, height: 32)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text(title)
+                .font(.headline)
+            if beta { BetaBadge() }
+            Spacer(minLength: 8)
+            if count > 0 {
+                Text("\(count)")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(minWidth: 24, minHeight: 24)
+                    .padding(.horizontal, count > 9 ? 4 : 0)
+                    .background(Capsule().fill(Theme.warning))
+                    .accessibilityLabel(count == 1 ? L("%d update", count) : L("%d updates", count))
             }
+            Image(systemName: "chevron.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.muted.opacity(0.6))
         }
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
     }
 
-    /// Single branch now (no if/switch over View types), so no
-    /// @ViewBuilder needed here; the 46×46 frame + cornerRadius 12
-    /// in body are untouched.
     private var glyph: some View {
         ZStack {
             // B-11：瓦填充去透明渐变——Theme.gradient 第二站 0.72 透明，
@@ -1257,7 +1260,7 @@ private struct ToolRow: View {
             // 深瓦色，纯色填充即是满值。
             Rectangle().fill(color)
             Image(systemName: icon)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)
         }
     }

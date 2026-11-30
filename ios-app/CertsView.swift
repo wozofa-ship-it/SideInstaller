@@ -34,7 +34,12 @@ struct CertsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 10) {
-                header.cascadeItem(0)
+                if let team = manager.teamSummary {
+                    Label(team, systemImage: "person.2")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 expiryBanner
                 HStack(alignment: .top, spacing: 10) {
                     loadButton
@@ -66,6 +71,8 @@ struct CertsView: View {
             }
         }
         .background(AppBackground())
+        .navigationTitle(L("Certificates"))
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { settingsToolbarItem(isPresented: $showSettings) }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .onAppear { manager.autoLoad() }
@@ -148,17 +155,6 @@ struct CertsView: View {
             .filter { $0.current?.teamIdentifier == teamID }
             .map(\.app.name)
             .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        BrandHeader(icon: "checkmark.seal", image: "CertsLogo", title: L("Certificates")) {
-            if let team = manager.teamSummary {
-                StatusDot(text: team, color: Theme.positive, textColor: Theme.muted)
-                    .transition(.opacity)
-            }
-        }
     }
 
     // MARK: Expiry warning

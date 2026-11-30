@@ -3663,8 +3663,7 @@ final class Engine {
     /// 在 Swift 侧用 Security 解开 .p12（证书 + 私钥 DER），交给
     /// Rust 侧 si_sign_ipa_with_cert_ex 本地签名（可带修改项）。
     private func performCertSign(ipa: String, mods: CertSignMods = CertSignMods()) throws -> String {
-        try EnterpriseCertStore.validateForSigning()
-        let (certDER, keyDER) = try EnterpriseCertStore.identityDERs()
+        let (certDER, keyDER, provision) = try EnterpriseCertStore.signingMaterial()
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("EnterpriseSign-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -3673,6 +3672,8 @@ final class Engine {
         let keyPath = tmp.appendingPathComponent("key.der")
         try certDER.write(to: certPath)
         try keyDER.write(to: keyPath)
+        let provisionPath = tmp.appendingPathComponent("profile.mobileprovision")
+        try provision.write(to: provisionPath)
         var iconPath: String? = nil
         if let icon = mods.pngIconData() {
             let path = tmp.appendingPathComponent("icon.png")
@@ -3684,7 +3685,7 @@ final class Engine {
         var signed: UnsafeMutablePointer<CChar>?
         var error: UnsafeMutablePointer<CChar>?
         let rc = si_sign_ipa_with_cert_ex(ipa, certPath.path, keyPath.path,
-                                          EnterpriseCertStore.provisionURL.path,
+                                          provisionPath.path,
                                           json, &signed, &error)
         if rc == 0 {
             let path = signed.map { String(cString: $0) } ?? ""
@@ -5009,7 +5010,8 @@ final class Engine {
     /// caller then falls through to the Airplane Mode sheet.
     @MainActor
     private func switchToLocalDevVPNTunnel() async -> Bool {
-        await BuiltinTunnel.stop()
+        await BuiltinTunnel.stop(waitForDisconnect: true)
+        guard !Task.isCancelled else { return false }
         refreshNetworkStatus()
         return await tunnelUp(preferLocalDevVPN: true)
     }
@@ -5769,80 +5771,57 @@ final class Engine {
         deviceName = device.name
     }
 
-    /// Opens the device link with `connect`, which dials a tunnel, or reuses
-    /// the one Mobile Data Mode kept (`DeviceConnection.keepsOpenTunnel`), on
-    /// the device queue. The dial goes first, as a fast probe (a single L1
-    /// attempt with no probe wait — `connect(true)`). When it is refused on
-    /// mobile data alone, the full L1/L2 budget is spent on a re-dial first
-    /// (0.9.200: the listener opens a few seconds after the tunnel comes
-    /// up, and may have moved ports) — Airplane Mode is only asked for
-    /// when that re-dial refuses too, as the manual fallback. A kept tunnel
-    /// is tried first, inside `connect`. On Wi-Fi the sheet never appears,
-    /// and the trial dial failing for another reason spends the full budget
-    /// on one more dial, so the Wi-Fi behaviour is unchanged.
+    /// Try the current device link first. Use full discovery before asking
+    /// for manual cellular recovery, even if the first attempt failed while
+    /// the network was switching and could not classify the failure yet.
     @MainActor
     private func openDeviceLink<T>(_ connect: @escaping (Bool) throws -> T) async throws -> T {
         let mode = MobileDataMode.shared
-        do {
-            let result = try await onDeviceQueue { try connect(true) }
-            mode.dialEnded(opened: true)
-            return result
-        } catch let error as DeviceConnection.TunnelError where error.refusedOnMobileData {
-            mode.dialEnded(opened: false)
-            // 0.9.200: Airplane Mode is no longer the first step. The
-            // listener opens a few seconds after the tunnel comes up (L2)
-            // and may have moved ports, so spend the full dial budget on
-            // mobile data first — the re-dial below has the L1 retries,
-            // the L2 wait and the port search. Only when that refuses too
-            // does the Airplane Mode sheet appear, as the manual fallback.
+        func dial(quick: Bool) async throws -> T {
+            try Task.checkCancellation()
             do {
-                let result = try await onDeviceQueue { try connect(false) }
+                let result = try await onDeviceQueue { try connect(quick) }
+                try Task.checkCancellation()
                 mode.dialEnded(opened: true)
-                mode.noteAutomaticMobileDataDial()
                 return result
-            } catch let fullError as DeviceConnection.TunnelError where fullError.refusedOnMobileData {
-                mode.dialEnded(opened: false)
-                // 0.9.205: the full budget refused on the built-in tunnel —
-                // on cellular its listener simply never opens, so before
-                // the Airplane Mode sheet, switch to LocalDevVPN (the Seal
-                // path) and spend the full dial budget again. The sheet
-                // only appears when both tunnels refuse.
-                if BuiltinTunnel.useBuiltinDirectly, localDevVPNInstalled,
-                   await switchToLocalDevVPNTunnel() {
-                    do {
-                        let result = try await onDeviceQueue { try connect(false) }
-                        mode.dialEnded(opened: true)
-                        mode.noteAutomaticMobileDataDial()
-                        return result
-                    } catch let vpnError as DeviceConnection.TunnelError where vpnError.refusedOnMobileData {
-                        mode.dialEnded(opened: false)
-                        log("LocalDevVPN dial refused too — falling back to the Airplane Mode sheet.")
-                    } catch {
-                        mode.dialEnded(opened: false)
-                        throw error
-                    }
-                }
-                // The full budget refused on mobile data too — the Airplane
-                // Mode sheet, as before, now only the fallback.
-                guard try await mode.prepareNewTunnel(again: true) else { throw error }
             } catch {
                 mode.dialEnded(opened: false)
                 throw error
             }
-        } catch {
-            // The trial dial failed for another reason (a refusal on Wi-Fi,
-            // say): the full L1/L2 budget hasn't been spent yet, so spend it
-            // now with one full dial — the Wi-Fi behaviour is unchanged.
-            mode.dialEnded(opened: false)
         }
+
         do {
-            let result = try await onDeviceQueue { try connect(false) }
-            mode.dialEnded(opened: true)
-            return result
+            return try await dial(quick: true)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
-            mode.dialEnded(opened: false)
-            throw error
+            // The first attempt is intentionally short. Retry with discovery.
         }
+
+        let mobileRefusal: DeviceConnection.TunnelError
+        do {
+            let result = try await dial(quick: false)
+            mode.noteAutomaticMobileDataDial()
+            return result
+        } catch let error as DeviceConnection.TunnelError where error.refusedOnMobileData {
+            mobileRefusal = error
+        }
+
+        if BuiltinTunnel.useBuiltinDirectly, localDevVPNInstalled,
+           UIApplication.shared.applicationState == .active,
+           await switchToLocalDevVPNTunnel() {
+            do {
+                let result = try await dial(quick: false)
+                mode.noteAutomaticMobileDataDial()
+                return result
+            } catch let error as DeviceConnection.TunnelError where error.refusedOnMobileData {
+                log("LocalDevVPN dial refused too — falling back to the Airplane Mode sheet.")
+            }
+        }
+
+        try Task.checkCancellation()
+        guard try await mode.prepareNewTunnel(again: true) else { throw mobileRefusal }
+        return try await dial(quick: false)
     }
 
     /// Write the resolved pairing file into `target`'s Documents, verifying
@@ -7320,9 +7299,9 @@ struct TwoFactorPhase: Equatable {
     var isAsking: Bool { answer == nil }
 }
 
-// MARK: - 后台唤醒续签（BGAppRefreshTask）
+// MARK: - 后台唤醒续签（BGProcessingTask）
 
-/// BGAppRefreshTask 胶水层：进程不在前台时（甚至被系统回收后），靠系统
+/// BGProcessingTask 胶水层：进程不在前台时（甚至被系统回收后），靠系统
 /// 适时把 App 唤醒，再跑一轮自动续签巡检。巡检本体在
 /// AutoRefreshService（tick）；这里只管提交下一次唤醒、被唤醒时先拉
 /// 隧道再巡检、以及保证任务恰好完成一次。实际唤醒时机由系统按使用
@@ -7341,12 +7320,24 @@ enum SIDAutoRefresh {
     /// 开关没开就不提交；提交失败只写日志，不打扰用户。
     static func scheduleBackgroundWake() {
         guard isEnabled else { return }
-        let request = BGAppRefreshTaskRequest(identifier: bgTaskIdentifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 2 * 3600)
-        do {
-            try BGTaskScheduler.shared.submit(request)
-        } catch {
-            Engine.shared.log("Auto refresh: background wake scheduling failed: \(error.localizedDescription)")
+        let scheduler = BGTaskScheduler.shared
+        let earliest = Date(timeIntervalSinceNow: 2 * 3600)
+        scheduler.getPendingTaskRequests { pending in
+            guard isEnabled else { return }
+            if pending.contains(where: {
+                $0.identifier == bgTaskIdentifier && $0 is BGProcessingTaskRequest
+                    && ($0.earliestBeginDate ?? .distantPast) <= earliest
+            }) { return }
+
+            let request = BGProcessingTaskRequest(identifier: bgTaskIdentifier)
+            request.requiresNetworkConnectivity = true
+            request.earliestBeginDate = earliest
+            do {
+                try scheduler.submit(request)
+                Engine.shared.log("Auto refresh: requested a system wake from \(earliest).")
+            } catch {
+                Engine.shared.log("Auto refresh: background wake scheduling failed: \(error.localizedDescription)")
+            }
         }
     }
 
@@ -7360,29 +7351,22 @@ enum SIDAutoRefresh {
 
     /// 系统唤醒时的入口（SideInstallerApp 启动时注册）：先续上下
     /// 一轮，再拉隧道、跑一轮巡检，最后恰好完成一次。
-    static func handleBackgroundWake(_ task: BGAppRefreshTask) {
+    static func handleBackgroundWake(_ task: BGTask) {
         scheduleBackgroundWake()
         let completion = BGTaskCompletion(task)
-        // S10：过期回调取消工作 Task——它可能正卡在 tunnelUp 的 LOC
-        // 等待循环里（后台 waited 不涨），只 finish 不取消等于空转到过期。
-        var work: Task<Void, Never>?
-        task.expirationHandler = {
-            work?.cancel()
-            completion.finish(false)
-        }
-        work = Task {
+        let work = Task {
             guard isEnabled else {
                 completion.finish(true)
                 return
             }
-            // SIDE-2：隧道按需开——唤醒续签拿租约，跑完还掉；拿不到也照常
-            // 跑巡检（tick 自己会再试着拉隧道，拉不起来才跳过）。
-            let tunnelAcquired = await Engine.shared.acquireTunnel()
-            // C11：只有巡检真跑了一轮才记成功——隧道不通、清单没读到、
-            // 正在跑别的安装时，finish(false)，让系统知道这轮没干活。
+            // The patrol acquires its own tunnel when the device list is stale
+            // or renewal is due. Keep this task alive until that work finishes.
             let ran = await AutoRefreshService.shared.runCheck()
-            if tunnelAcquired { await Engine.shared.releaseTunnel() }
-            completion.finish(ran)
+            completion.finish(ran && !Task.isCancelled)
+        }
+        task.expirationHandler = {
+            work.cancel()
+            completion.finish(false)
         }
     }
 }
@@ -7390,11 +7374,11 @@ enum SIDAutoRefresh {
 /// BGTask 要求 setTaskCompleted 恰好调用一次；过期回调与工作 Task
 /// 可能同时到达，用一把锁护住完成标志。
 private final class BGTaskCompletion {
-    private let task: BGAppRefreshTask
+    private let task: BGTask
     private let lock = NSLock()
     private var didFinish = false
 
-    init(_ task: BGAppRefreshTask) {
+    init(_ task: BGTask) {
         self.task = task
     }
 

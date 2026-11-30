@@ -49,20 +49,17 @@ enum BuiltinTunnel {
     /// LocalDevVPN 的任何提示；不能用就回到原来的 LOC 提示。
     static var useBuiltinDirectly: Bool { isBundled && profileGrantsTunnel }
 
-    /// embedded.mobileprovision 是 CMS 签名包着的一份 plist：按
-    /// latin1 逐字节映射成字符串（字节不错位）截出 XML 段再解析。
-    /// 只读 Entitlements（纯 ASCII），团队名之类非 ASCII 字段不碰。
+    /// Read the embedded XML without changing its original encoding.
     private static func embeddedProfile() -> [String: Any]? {
         guard let path = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision"),
               let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-              let text = String(data: data, encoding: .isoLatin1),
-              let start = text.range(of: "<?xml"),
-              let end = text.range(of: "</plist>", options: .backwards) else {
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8),
+                                   in: start.upperBound..<data.endIndex) else {
             return nil
         }
-        let xml = String(text[start.lowerBound..<end.upperBound])
-        guard let xmlData = xml.data(using: .utf8) else { return nil }
-        return (try? PropertyListSerialization.propertyList(from: xmlData, options: [], format: nil)) as? [String: Any]
+        let xml = data[start.lowerBound..<end.upperBound]
+        return (try? PropertyListSerialization.propertyList(from: xml, format: nil)) as? [String: Any]
     }
 
     /// 隧道在系统 VPN 列表里显示的名字，与 App 显示名一致。
@@ -118,12 +115,15 @@ enum BuiltinTunnel {
         func set(continuation: CheckedContinuation<TunnelWaitResult, Never>,
                  observer: NSObjectProtocol?) {
             lock.lock()
+            if let result {
+                lock.unlock()
+                if let observer { NotificationCenter.default.removeObserver(observer) }
+                continuation.resume(returning: result)
+                return
+            }
             self.continuation = continuation
             self.observer = observer
-            let already = resumed
-            let result = self.result
             lock.unlock()
-            if already, let result { continuation.resume(returning: result) }
         }
 
         func noteConnecting() {
@@ -194,6 +194,7 @@ enum BuiltinTunnel {
                 switch manager.connection.status {
                 case .connected: state.resume(.connected)
                 case .invalid: state.resume(.invalid)
+                case .connecting: state.noteConnecting()
                 default: break
                 }
                 // Timeout fallback: the extension may die silently without
@@ -262,7 +263,7 @@ enum BuiltinTunnel {
     /// 安装仍要隧道（见 Engine.runEnterpriseCertInstall）。尽力而为：
     /// 没配置、未连接、停失败都不阻断调用方（只写日志）。ID 操作需要时
     /// tunnelUp/startAndWait 会自动再拉起来，这里不用重起。
-    static func stop() async {
+    static func stop(waitForDisconnect: Bool = false) async {
         do {
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
             guard let manager = managers.first(where: {
@@ -270,6 +271,16 @@ enum BuiltinTunnel {
             }) else { return }
             // 未连接时 stopVPNTunnel 是空操作，不用先查状态。
             manager.connection.stopVPNTunnel()
+            if waitForDisconnect {
+                let deadline = ContinuousClock.now + .seconds(3)
+                while manager.connection.status != .disconnected,
+                      manager.connection.status != .invalid,
+                      ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        } catch is CancellationError {
+            return
         } catch {
             // 停失败不阻断安装：企业安装不依赖隧道，继续走本地服务。
             // 只抓 message（String）进主队列闭包，不抓 error 本身。

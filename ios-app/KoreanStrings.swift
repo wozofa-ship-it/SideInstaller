@@ -6,6 +6,13 @@ import Foundation
 /// Product and third-party UI names stay in English.
 
 let koreanStrings: [String: String] = [
+    "Search for a place or enter latitude, longitude": "장소를 검색하거나 위도와 경도를 입력하세요",
+    "This file or folder is protected.": "이 파일 또는 폴더는 보호되어 있습니다.",
+    "当前目录没有可清理的空文件夹。": "현재 폴더에 정리할 빈 폴더가 없습니다.",
+    "描述文件无效：找不到有效期或内置证书。": "프로파일이 유효하지 않습니다. 만료일 또는 내장 인증서가 없습니다.",
+    "无法读取证书有效期，请重新导入。": "인증서 만료일을 읽을 수 없습니다. 다시 가져오세요.",
+    "清理空文件夹": "빈 폴더 정리",
+    "证书或描述文件为空、不可读取，或超过 16 MB。": "인증서 또는 프로파일이 비어 있거나 읽을 수 없거나 16 MB를 초과합니다.",
 
     // MARK: - Shared
 

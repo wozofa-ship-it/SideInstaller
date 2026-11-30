@@ -556,7 +556,7 @@ final class DeviceConnection {
                 Engine.shared.log("Port \(port) refused on mobile data only (\(links.summary)) — searching the other ports for the listener before concluding it's closed …")
             }
         }
-        if findsMovedPort, let notThere = miss.notThere {
+        if findsMovedPort, !quickProbe, let notThere = miss.notThere {
             passed.append(port)
             let advert = PairingPortDiscovery.advertisedPort()
             lastAdvertSummary = advert.summary

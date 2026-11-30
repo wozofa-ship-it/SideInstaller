@@ -5,6 +5,13 @@ import Foundation
 /// where natural (no お客様/あなた unless needed).
 
 let japaneseStrings: [String: String] = [
+    "Search for a place or enter latitude, longitude": "場所を検索、または緯度と経度を入力",
+    "This file or folder is protected.": "このファイルまたはフォルダは保護されています。",
+    "当前目录没有可清理的空文件夹。": "現在のフォルダに削除できる空のフォルダはありません。",
+    "描述文件无效：找不到有效期或内置证书。": "プロファイルが無効です。有効期限または組み込みの証明書がありません。",
+    "无法读取证书有效期，请重新导入。": "証明書の有効期限を読み取れません。再度インポートしてください。",
+    "清理空文件夹": "空のフォルダを削除",
+    "证书或描述文件为空、不可读取，或超过 16 MB。": "証明書またはプロファイルが空か、読み取り不能か、16 MB を超えています。",
 
     // MARK: - Shared
 

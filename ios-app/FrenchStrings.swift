@@ -4,6 +4,13 @@ import Foundation
 /// iOS's French UI terms.
 
 let frenchStrings: [String: String] = [
+    "Search for a place or enter latitude, longitude": "Rechercher un lieu ou saisir la latitude et la longitude",
+    "This file or folder is protected.": "Ce fichier ou dossier est protégé.",
+    "当前目录没有可清理的空文件夹。": "Ce dossier ne contient aucun dossier vide à nettoyer.",
+    "描述文件无效：找不到有效期或内置证书。": "Profil non valide : date d’expiration ou certificat intégré manquant.",
+    "无法读取证书有效期，请重新导入。": "Impossible de lire la date d’expiration du certificat. Réimportez-le.",
+    "清理空文件夹": "Supprimer les dossiers vides",
+    "证书或描述文件为空、不可读取，或超过 16 MB。": "Le certificat ou le profil est vide, illisible ou dépasse 16 Mo.",
 
     // MARK: - Shared
 

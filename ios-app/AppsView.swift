@@ -653,7 +653,8 @@ final class SideloadedAppsManager: ObservableObject {
     /// 前台后 — 完成通知只发给后台入口，界面入口不发（B-1，0.9.186）。
     /// F1 (0.9.153): single-app refresh — same guards, same team filter,
     /// only the entry point is new.
-    func refreshAll(onlyBundleIDs: Set<String>? = nil, fromUI: Bool = false, fromBackground: Bool = false) {
+    @discardableResult
+    func refreshAll(onlyBundleIDs: Set<String>? = nil, fromUI: Bool = false, fromBackground: Bool = false) -> Task<RefreshOutcome, Never>? {
         let candidates = onlyBundleIDs.map { ids in
             refreshable.filter { ids.contains($0.bundleID) }
         } ?? refreshable
@@ -666,21 +667,21 @@ final class SideloadedAppsManager: ObservableObject {
                 lastError = L("A refresh is already running. Wait for it to finish, then try again.")
             }
             engine.log("Refresh all: already refreshing.")
-            return
+            return nil
         }
         if isWorking {
             if showsFailure {
                 lastError = L("Still reading the device. Try again in a moment.")
             }
             engine.log("Refresh all: device inventory in progress.")
-            return
+            return nil
         }
         if candidates.isEmpty {
             if showsFailure {
                 lastError = L("没有需要续签的应用。")
             }
             engine.log("Refresh all: nothing to refresh.")
-            return
+            return nil
         }
         guard !engine.isRunning else {
             // C27：照 C3 其余三道守卫——只有界面入口（onlyBundleIDs == nil
@@ -690,7 +691,7 @@ final class SideloadedAppsManager: ObservableObject {
                 lastError = L("An install is already running. Wait for it to finish, then refresh.")
             }
             engine.log("Refresh all: install already running.")
-            return
+            return nil
         }
         // B-3 (0.9.176): 批跑下载间隙 `isRunning` 也是 false——只查
         // 上面那道会放行，续签起跑占住隧道，批跑后续项逐个撞
@@ -702,7 +703,7 @@ final class SideloadedAppsManager: ObservableObject {
                 lastError = L("全部更新进行中，等它跑完再续签。")
             }
             engine.log("Refresh all: update-all batch already running.")
-            return
+            return nil
         }
         // B-38-B2（对称口）：导入进行中不点全部续签——rebuildRefreshable
         // 可能读到正在被 replaceCustomImport 清空的 Custom/。分流照 C3/C27：
@@ -712,7 +713,7 @@ final class SideloadedAppsManager: ObservableObject {
                 lastError = L("An import is already running. Wait for it to finish, then try again.")
             }
             engine.log("Refresh all: import already running.")
-            return
+            return nil
         }
         // 续签不再以 WiFi 为前置（2026-10-29）：隧道是本机回环
         // utun，包根本不出设备，WiFi 开没开与它无关；引擎的
@@ -734,9 +735,9 @@ final class SideloadedAppsManager: ObservableObject {
                 lastError = L("未安装 LocalDevVPN，请先安装 LocalDevVPN 再续签。")
             }
             engine.log("⛔️ Refresh all: LocalDevVPN isn't installed.")
-            return
+            return nil
         }
-        refreshTask = startRefresh(candidates, showsFailure: showsFailure, onlyBundleIDs: onlyBundleIDs,
+        return startRefresh(candidates, showsFailure: showsFailure, onlyBundleIDs: onlyBundleIDs,
                                    notifyCompletion: fromBackground || (onlyBundleIDs != nil && !fromUI))
     }
 
@@ -790,7 +791,11 @@ final class SideloadedAppsManager: ObservableObject {
                         jobs[index].state = .failed(message)
                         jobs[index].failureKind = .tunnel
                     }
-                    return RefreshOutcome(failure: message)
+                    if notifyCompletion {
+                        setBackgroundRefreshResult(message)
+                        await postResignNotification(title: L("续签失败"), body: message)
+                    }
+                    return RefreshOutcome(failure: message, jobs: jobs)
                 }
                 tunnelAcquired = true
                 do {
@@ -812,7 +817,11 @@ final class SideloadedAppsManager: ObservableObject {
                         jobs[index].state = .failed(message)
                         jobs[index].failureKind = kind
                     }
-                    return RefreshOutcome(failure: message)
+                    if notifyCompletion {
+                        setBackgroundRefreshResult(message)
+                        await postResignNotification(title: L("续签失败"), body: message)
+                    }
+                    return RefreshOutcome(failure: message, jobs: jobs)
                 }
 
                 // prepareRefresh 刚登完当前账号、记下了它的团队映射；但
@@ -1031,7 +1040,13 @@ final class SideloadedAppsManager: ObservableObject {
                 if notifyCompletion {
                     // Post local notification for background resign
                     let content = UNMutableNotificationContent()
-                    content.title = refreshed > 0 ? L("续签成功") : L("续签完成")
+                    if refreshed == 0 {
+                        content.title = L("续签失败")
+                    } else if refreshed == jobs.count {
+                        content.title = L("续签成功")
+                    } else {
+                        content.title = L("续签完成")
+                    }
                     content.body = refreshSummary ?? L("Refreshed %d of %d apps.", refreshed, jobs.count)
                     content.sound = .default
                     let request = UNNotificationRequest(identifier: "resign-done", content: content, trigger: nil)
@@ -1475,27 +1490,22 @@ struct AppsView: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 10) {
-                searchBar
-                header.cascadeItem(0)
+        List {
+            Section {
+                if manager.expiringSoon > 0 { header }
                 HStack(alignment: .top, spacing: 10) {
                     refreshAllButton
                     loadButton
                 }
                 refreshRunCard
                 refreshNote
-                // Errors show as a popup, which `RootView` lays over the app.
-                appList
-                deactivatedSection
-                unmatchedSection
             }
-            .padding(16)
-            .animation(.smooth(duration: 0.35), value: manager.entries)
-            .animation(.smooth(duration: 0.3), value: manager.isWorking)
-            .animation(.smooth(duration: 0.35), value: manager.jobs)
-            .animation(.smooth(duration: 0.35), value: manager.refreshable)
+            appList
+            deactivatedSection
+            unmatchedSection
         }
+        .listStyle(.insetGrouped)
+        .searchable(text: $appSearchText, placement: .navigationBarDrawer(displayMode: .always), prompt: L("搜索"))
         .navigationTitle(L("Sideloaded apps"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
@@ -2003,16 +2013,6 @@ struct AppsView: View {
 
     // MARK: App list
 
-    /// F1 (0.9.141): search field above the list — the file page's SearchBar
-    /// (Theme.swift), shown once the list has loaded.
-    @ViewBuilder
-    private var searchBar: some View {
-        if manager.hasLoaded && !manager.entries.isEmpty {
-            SearchBar(text: $appSearchText, placeholder: L("搜索"))
-                .cascadeItem(4)
-        }
-    }
-
     /// F1 (0.9.141): the list filtered by `appSearchText` — name or Bundle ID
     /// contains the query, case-insensitive (the file page's matching() 同款取法).
     /// F3 (0.9.145): then sorted by `appSort` — expiry is the matcher's own
@@ -2052,7 +2052,8 @@ struct AppsView: View {
         if manager.hasLoaded && manager.entries.isEmpty && !manager.isWorking {
             emptyState.transition(.cardAppear)
         } else if !manager.entries.isEmpty {
-            VStack(spacing: 12) {
+            Section {
+                let visibleEntries = filteredEntries
                 // A-38-A4：一次建成 bundleID → RefreshJob 字典，行图标三处
                 // 查表代替 refreshable.first 线性查找（每行每 body 求值 3 次）。
                 // 必须用 uniquingKeysWith——uniqueKeysWithValues 遇重复
@@ -2060,9 +2061,9 @@ struct AppsView: View {
                 let jobsByID = Dictionary(manager.refreshable.map { ($0.bundleID, $0) },
                                           uniquingKeysWith: { first, _ in first })
                 HStack {
-                    Text(filteredEntries.count == 1
-                         ? L("%d app", filteredEntries.count)
-                         : L("%d apps", filteredEntries.count))
+                    Text(visibleEntries.count == 1
+                         ? L("%d app", visibleEntries.count)
+                         : L("%d apps", visibleEntries.count))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Theme.muted)
                     Spacer()
@@ -2079,11 +2080,6 @@ struct AppsView: View {
                             .font(.caption)
                             .foregroundStyle(Theme.muted)
                     }
-                }
-                .cascadeItem(5)
-                // F3 (0.9.145): sort switch — the file page's FileSort menu
-                // 同款；只改显示顺序（见 `filteredEntries`）。
-                HStack {
                     Menu {
                         ForEach(AppSort.allCases, id: \.self) { option in
                             Button {
@@ -2098,10 +2094,10 @@ struct AppsView: View {
                         }
                     } label: {
                         Label(L("排序：%@", appSort.label), systemImage: "arrow.up.arrow.down")
-                            .font(.footnote.weight(.semibold))
+                            .labelStyle(.iconOnly)
                     }
-                    Spacer()
                 }
+                .cascadeItem(5)
                 // C5：上次读设备失败时，列表是上一次成功加载的旧清单——
                 // 到期天数可能已经变了，标出来，别让用户当成新的看。
                 // 成功加载会清掉 lastLoadFailed，小字随之消失。
@@ -2125,7 +2121,7 @@ struct AppsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                if filteredEntries.isEmpty {
+                if visibleEntries.isEmpty {
                     // F1 (0.9.141): a search that matches nothing — the list
                     // itself is non-empty (see the branch above), so say so
                     // instead of leaving a bare count header.
@@ -2134,7 +2130,7 @@ struct AppsView: View {
                         .foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    ForEach(Array(filteredEntries.enumerated()), id: \.element.id) { idx, status in
+                    ForEach(Array(visibleEntries.enumerated()), id: \.element.id) { idx, status in
                         NavigationLink {
                             AppProfileDetail(status: status)
                         } label: {
@@ -2294,57 +2290,53 @@ struct AppsView: View {
     private func appRow(_ status: SideloadedAppStatus, jobsByID: [String: RefreshJob]) -> some View {
         let profile = status.current
         let urgency = ExpiryUrgency.of(profile)
-        return PanelCard(padding: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                rowIcon(for: status, jobsByID: jobsByID)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(status.app.name)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                    // The App ID, which is what a profile is issued against —
-                    // the bundle id alone doesn't say which team signed it.
-                    Text(profile?.applicationIdentifier ?? status.app.applicationIdentifier ?? status.app.bundleID)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    // P0-1 (0.9.185): the countdown is the renew button —
-                    // SideStore's "7 DAYS" is tappable; here the expiry
-                    // line renews this app. Only rows with a paired IPA
-                    // offer it (same gate as the swipe action); the inner
-                    // button is borderless so its tap doesn't open the
-                    // detail page the NavigationLink wraps.
-                    if jobsByID[status.app.bundleID] != nil {
-                        Button {
-                            manager.refreshAll(onlyBundleIDs: [status.app.bundleID], fromUI: true)
-                        } label: {
-                            expiryLabel(profile, urgency: urgency)
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(manager.isRefreshing)
-                    } else {
+        return HStack(alignment: .top, spacing: 12) {
+            rowIcon(for: status, jobsByID: jobsByID)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(status.app.name)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                // The App ID, which is what a profile is issued against —
+                // the bundle id alone doesn't say which team signed it.
+                Text(profile?.applicationIdentifier ?? status.app.applicationIdentifier ?? status.app.bundleID)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                // P0-1 (0.9.185): the countdown is the renew button —
+                // SideStore's "7 DAYS" is tappable; here the expiry
+                // line renews this app. Only rows with a paired IPA
+                // offer it (same gate as the swipe action); the inner
+                // button is borderless so its tap doesn't open the
+                // detail page the NavigationLink wraps.
+                if jobsByID[status.app.bundleID] != nil {
+                    Button {
+                        manager.refreshAll(onlyBundleIDs: [status.app.bundleID], fromUI: true)
+                    } label: {
                         expiryLabel(profile, urgency: urgency)
                     }
-                    // 0.9.150: per-row missing-IPA marker — the top note
-                    // only gives a count, and a row with no IPA looked
-                    // exactly like a refreshable one. Team-excluded apps
-                    // have an IPA (they are in pairedBundleIDs), so they
-                    // get no marker; the top team note already explains them.
-                    if !manager.pairedBundleIDs.contains(status.app.bundleID) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle")
-                            Text(L("No IPA on this iPhone"))
-                        }
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Theme.muted)
-                    }
+                    .buttonStyle(.borderless)
+                    .disabled(manager.isRefreshing)
+                } else {
+                    expiryLabel(profile, urgency: urgency)
                 }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.muted.opacity(0.6))
+                // 0.9.150: per-row missing-IPA marker — the top note
+                // only gives a count, and a row with no IPA looked
+                // exactly like a refreshable one. Team-excluded apps
+                // have an IPA (they are in pairedBundleIDs), so they
+                // get no marker; the top team note already explains them.
+                if !manager.pairedBundleIDs.contains(status.app.bundleID) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle")
+                        Text(L("No IPA on this iPhone"))
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.muted)
+                }
             }
+            Spacer(minLength: 8)
         }
+        .padding(.vertical, 4)
     }
 
     /// The one line that matters: how long is left, and the date it runs out.

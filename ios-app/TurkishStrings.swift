@@ -5,6 +5,13 @@ import Foundation
 /// third-party UI names in English.
 
 let turkishStrings: [String: String] = [
+    "Search for a place or enter latitude, longitude": "Bir yer arayın veya enlem ve boylam girin",
+    "This file or folder is protected.": "Bu dosya veya klasör korumalı.",
+    "当前目录没有可清理的空文件夹。": "Geçerli klasörde silinebilecek boş klasör yok.",
+    "描述文件无效：找不到有效期或内置证书。": "Geçersiz profil: son kullanma tarihi veya gömülü sertifika eksik.",
+    "无法读取证书有效期，请重新导入。": "Sertifikanın son kullanma tarihi okunamadı. Yeniden içe aktarın.",
+    "清理空文件夹": "Boş klasörleri sil",
+    "证书或描述文件为空、不可读取，或超过 16 MB。": "Sertifika veya profil boş, okunamıyor ya da 16 MB sınırını aşıyor.",
 
     // MARK: - Shared
 

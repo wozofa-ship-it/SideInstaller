@@ -78,6 +78,7 @@ enum AppFileLibrary {
             // 枚举出的 url 一定以 root.path + "/" 开头，直接按前缀长切。
             let rel = String(url.path.dropFirst(root.path.count + 1))
             let dir = (rel as NSString).deletingLastPathComponent
+            let containedInSignedFolder = dir == "Signed" || dir.hasPrefix("Signed/")
             items.append(LocalFileItem(
                 url: url,
                 name: url.lastPathComponent,
@@ -86,10 +87,9 @@ enum AppFileLibrary {
                 modified: values?.contentModificationDate,
                 isDirectory: isDirectory,
                 childCount: 0,
-                // 0.9.201: content-signed is read here, once per scan (the
-                // scan runs detached) — the tab counts and install routing
-                // below read the stored flag, never the zip.
-                isContentSigned: !isDirectory && url.pathExtension.lowercased() == "ipa"
+                // The Signed tree already uses the signed-file workflow.
+                // Inspect archive contents only where they affect routing.
+                isContentSigned: !isDirectory && !containedInSignedFolder && url.pathExtension.lowercased() == "ipa"
                     ? IPALibrary.isSignedIPA(url: url) : false))
         }
         // A-6：childCount 不再每目录多一次 listing——枚举时顺带累计：
@@ -1551,7 +1551,7 @@ struct FilesTabView: View {
                 let otherFolders = otherFiles.filter { $0.isDirectory }
                 let otherNonFolders = otherFiles.filter { !$0.isDirectory }
                 if !otherNonFolders.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
+                    LazyVStack(alignment: .leading, spacing: 12) {
                         SectionTitle(title: L("其他文件"), systemImage: "doc")
                         ForEach(otherNonFolders) { item in
                             fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
@@ -2079,7 +2079,7 @@ struct FilesTabView: View {
     private func folderSection(items: [LocalFileItem],
                                renewalByPath: [String: RenewalSourceEntry],
                                renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 12) {
             ForEach(items) { item in
                 fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
                 if item.id != items.last?.id {
@@ -2097,7 +2097,7 @@ struct FilesTabView: View {
     private func ipaList(partition: FilePartition,
                          renewalByPath: [String: RenewalSourceEntry],
                          renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 12) {
             // A-5(a)：ForEach 外求一次存局部量，不再每行重建数组。
             let list = filteredIPAs(partition: partition)
             if list.isEmpty {

@@ -3,6 +3,7 @@ import BackgroundTasks
 import Combine
 import Observation
 import UIKit
+import UserNotifications
 
 /// Shows a one-click install's progress outside the app, says so when the run
 /// needs the user or has stopped, and keeps the install going there.
@@ -177,6 +178,23 @@ final class InstallActivity {
         } else if taskID != nil {
             // Submitted but not started: it ends as soon as iOS starts it.
             endedBeforeTask = outcome
+        }
+
+        let activityCanAlert = activity != nil && (outcome == .stopped || !activityOnlyForNeeds)
+        if UIApplication.shared.applicationState == .background, let last, !activityCanAlert {
+            enqueue {
+                let content = UNMutableNotificationContent()
+                content.title = last.title
+                content.body = last.detail
+                content.sound = .default
+                let request = UNNotificationRequest(
+                    identifier: "install-result-\(UUID().uuidString)", content: content, trigger: nil)
+                do {
+                    try await UNUserNotificationCenter.current().add(request)
+                } catch {
+                    Engine.shared.log("Install result notification: \(error.localizedDescription)")
+                }
+            }
         }
 
         if let activity, away, let last, outcome == .stopped || !activityOnlyForNeeds {

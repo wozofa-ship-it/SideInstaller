@@ -1879,7 +1879,7 @@ struct LocationView: View {
                            span: MKCoordinateSpan(latitudeDelta: 0.4, longitudeDelta: 0.4)))
     @State private var target = CLLocationCoordinate2D(latitude: 37.3349, longitude: -122.0090)
     @State private var query = ""
-    @State private var isSearching = false
+    @State private var searchTask: Task<Void, Never>?
     /// The last search's match, so a stop added there takes its name.
     @State private var searchMatch: (name: String, coordinate: CLLocationCoordinate2D)?
     /// The crosshair's coordinate when Save was tapped, while the name prompt
@@ -1904,7 +1904,8 @@ struct LocationView: View {
         ScrollViewReader { scroller in
             ScrollView {
                 VStack(spacing: 16) {
-                    header.cascadeItem(0)
+                    statusPill
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     // No note when Set location starts LocalDevVPN itself.
                     if !engine.tunnelAvailable {
                         vpnNote.cascadeItem(1)
@@ -1943,7 +1944,10 @@ struct LocationView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(AppBackground())
+        .navigationTitle(L("Location spoofing"))
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { settingsToolbarItem(isPresented: $showSettings) }
+        .onDisappear { searchTask?.cancel() }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showRouteImporter) {
             FileImporterRepresentableView(allowedContentTypes: UTType.routeFiles) { urls in
@@ -1990,15 +1994,6 @@ struct LocationView: View {
             // Show where the device is, which a shortcut may have set while
             // the page was closed.
             if let simulated = manager.simulated { moveMap(to: simulated) }
-        }
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        BrandHeader(icon: "location", image: "LocationLogo", title: L("Location spoofing")) {
-            statusPill
-                .transition(.opacity)
         }
     }
 
@@ -2082,7 +2077,7 @@ struct LocationView: View {
                         }
                     }
                     .mapStyle(.standard(elevation: .flat))
-                    .onMapCameraChange(frequency: .continuous) { context in
+                    .onMapCameraChange(frequency: .onEnd) { context in
                         target = context.region.center
                     }
                     // The pin marks the map's center, so panning moves it. A
@@ -2229,57 +2224,88 @@ struct LocationView: View {
     }
 
     private var searchField: some View {
-        // 0.9.188：与共享 SearchBar 二选一统一——用 SearchBar 做字段
-        // （放大镜 + 清除同款），搜索按钮与进行中转圈保留在外面；
-        // 回车提交经 .onSubmit 接到 search()（SearchBar 内的字段
-        // 本身是过滤用的，没有提交回调）。
         HStack(spacing: 8) {
-            SearchBar(text: $query, placeholder: L("Search for a place"))
+            SearchBar(text: $query, placeholder: L("Search for a place or enter latitude, longitude"))
                 .onSubmit { search() }
             Button { search() } label: {
-                if isSearching {
+                if searchTask != nil {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "magnifyingglass")
                 }
             }
+            .accessibilityLabel(L("Search for a place"))
             .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-            .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || isSearching)
+            .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || searchTask != nil)
         }
     }
 
-    /// Move the map to the first match, leaving the coordinate to the crosshair.
     private func search() {
-        let text = query.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty, !isSearching else { return }
-        isSearching = true
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = text
-        Task {
-            defer { isSearching = false }
-            let response: MKLocalSearch.Response
-            do {
-                response = try await MKLocalSearch(request: request).start()
-            } catch {
-                manager.lastError = ErrorHelp.explained(error.localizedDescription)
-                return
-            }
-            guard let first = response.mapItems.first else {
-                manager.lastError = ErrorHelp.explained(L("Nothing found for “%@”.", text))
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, searchTask == nil else { return }
+        let parts = text.split(whereSeparator: { $0 == "," || $0 == "，" || $0.isWhitespace })
+        if parts.count == 2, let latitude = Double(parts[0]), let longitude = Double(parts[1]) {
+            let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+            guard LocationManager.isValid(coordinate) else {
+                manager.lastError = L("That isn't a valid coordinate.")
                 return
             }
             manager.lastError = nil
-            // `location` replaces the deprecated `placemark` on iOS 26+; older
-            // iOS still uses `placemark`.
-            let coordinate: CLLocationCoordinate2D
-            if #available(iOS 26.0, *) {
-                coordinate = first.location.coordinate
-            } else {
-                coordinate = first.placemark.coordinate
-            }
-            searchMatch = (first.name ?? text, coordinate)
+            searchMatch = nil
             moveMap(to: coordinate)
+            return
         }
+
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = text
+        // Use the text as typed so MapKit can resolve addresses in their own
+        // writing system, including addresses outside the visible map.
+        searchTask = Task { @MainActor in
+            defer { searchTask = nil }
+            do {
+                let response = try await MKLocalSearch(request: request).start()
+                guard !Task.isCancelled else { return }
+                if let match = response.mapItems.first {
+                    let coordinate: CLLocationCoordinate2D
+                    if #available(iOS 26.0, *) {
+                        coordinate = match.location.coordinate
+                    } else {
+                        coordinate = match.placemark.coordinate
+                    }
+                    selectSearchMatch(match.name ?? text, coordinate: coordinate)
+                    return
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                engine.log("Location: MapKit search failed (\((error as NSError).domain) \((error as NSError).code)); trying address geocoding.")
+            }
+
+            // Address geocoding can return a street address even when
+            // MapKit's points-of-interest search fails.
+            do {
+                let placemarks = try await CLGeocoder().geocodeAddressString(text)
+                guard !Task.isCancelled else { return }
+                if let match = placemarks.first, let coordinate = match.location?.coordinate {
+                    selectSearchMatch(match.name ?? text, coordinate: coordinate)
+                } else {
+                    manager.lastError = L("Nothing found for “%@”.", text)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                let failure = error as NSError
+                if failure.domain == kCLErrorDomain, failure.code == CLError.Code.geocodeFoundNoResult.rawValue {
+                    manager.lastError = L("Nothing found for “%@”.", text)
+                } else {
+                    manager.lastError = ErrorHelp.explained(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func selectSearchMatch(_ name: String, coordinate: CLLocationCoordinate2D) {
+        manager.lastError = nil
+        searchMatch = (name, coordinate)
+        moveMap(to: coordinate)
     }
 
     /// Centers the map, and so the crosshair, on `coordinate`.

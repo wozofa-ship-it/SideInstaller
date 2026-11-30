@@ -5,6 +5,13 @@ import Foundation
 /// number, so singular and plural app-count strings are the same.
 
 let vietnameseStrings: [String: String] = [
+    "Search for a place or enter latitude, longitude": "Tìm địa điểm hoặc nhập vĩ độ, kinh độ",
+    "This file or folder is protected.": "Tệp hoặc thư mục này được bảo vệ.",
+    "当前目录没有可清理的空文件夹。": "Thư mục hiện tại không có thư mục trống để xóa.",
+    "描述文件无效：找不到有效期或内置证书。": "Hồ sơ không hợp lệ: thiếu ngày hết hạn hoặc chứng chỉ tích hợp.",
+    "无法读取证书有效期，请重新导入。": "Không đọc được ngày hết hạn của chứng chỉ. Hãy nhập lại.",
+    "清理空文件夹": "Xóa thư mục trống",
+    "证书或描述文件为空、不可读取，或超过 16 MB。": "Chứng chỉ hoặc hồ sơ trống, không đọc được hoặc vượt quá 16 MB.",
 
     // MARK: - Shared
 

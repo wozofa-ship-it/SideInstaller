@@ -579,33 +579,21 @@ struct DownloadsListView: View {
         return text
     }
 
+    private var sortMenu: some View {
+        Menu {
+            Picker(L("排序：%@", downloadSort.label), selection: $downloadSortRaw) {
+                ForEach(DownloadSort.allCases, id: \.self) { option in
+                    Text(option.label).tag(option.rawValue)
+                }
+            }
+        } label: {
+            Label(L("排序：%@", downloadSort.label), systemImage: "arrow.up.arrow.down")
+                .labelStyle(.iconOnly)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 12) {
-            // 0.9.187：五 tab 全部用 BrandHeader（应用/源/文件页已有）。
-            // U1 (0.9.148): search + sort above the list (SourcesView 同款：
-            // SearchBar 在 List 外，键盘与行重绘互不干扰）。
-            SearchBar(text: $searchText, placeholder: L("搜索"))
-                .padding(.horizontal, 20)
-            HStack {
-                Menu {
-                    ForEach(DownloadSort.allCases, id: \.self) { option in
-                        Button {
-                            downloadSortRaw = option.rawValue
-                        } label: {
-                            if downloadSort == option {
-                                Label(option.label, systemImage: "checkmark")
-                            } else {
-                                Text(option.label)
-                            }
-                        }
-                    }
-                } label: {
-                    Label(L("排序：%@", downloadSort.label), systemImage: "arrow.up.arrow.down")
-                        .font(.footnote.weight(.semibold))
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 20)
             // F-3 (0.9.164): the reader a history row's reveal scrolls with —
             // the reveal handlers live inside it, where the proxy is.
             ScrollViewReader { proxy in
@@ -933,6 +921,10 @@ struct DownloadsListView: View {
         }
         .navigationTitle(L("Download"))
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: L("搜索"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { sortMenu }
+        }
         // B-2 (0.9.181): read the device when the page opens, so the
         // version tags have installed versions to compare against —
         // the launch-time `autoLoad` silently declines while the tunnel

@@ -164,19 +164,17 @@ struct ContentView: View {
                 .padding(16)
                 // One modifier per piece of state, so only its own card animates.
                 .animation(.smooth(duration: 0.35), value: updateChecker.showBanner)
-                .animation(.smooth(duration: 0.35), value: engine.vpnConnected)
-                .animation(.smooth(duration: 0.35), value: engine.wifiConnected)
                 // The surface's change of shape, and what it pushes along.
                 .animation(.smooth(duration: 0.45), value: showProgress)
                 .animation(.smooth(duration: 0.4), value: engine.finished)
-                .animation(.smooth(duration: 0.35), value: engine.deviceSummary)
                 .animation(.smooth(duration: 0.3), value: engine.isRunning)
-                .animation(.smooth(duration: 0.35), value: engine.importedPairingName)
                 .animation(.smooth(duration: 0.35), value: advancedExpanded)
                 .animation(.smooth(duration: 0.35), value: signSettingsExpanded)
                 .animation(.smooth(duration: 0.35), value: showsAdvanced)
             }
             .background(AppBackground())
+            .navigationTitle(L("Install"))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // P0 (0.9.152): this page is a full-screen cover over the tab
                 // bar — the tab bar and its pill are unreachable from here,

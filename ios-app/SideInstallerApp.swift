@@ -51,7 +51,7 @@ struct SideInstallerApp: App {
         BGTaskScheduler.shared.register(
             forTaskWithIdentifier: SIDAutoRefresh.bgTaskIdentifier, using: nil
         ) { task in
-            SIDAutoRefresh.handleBackgroundWake(task as! BGAppRefreshTask)
+            SIDAutoRefresh.handleBackgroundWake(task)
         }
         // So is an install's progress.
         InstallActivity.shared.endLeftovers()

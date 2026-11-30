@@ -65,12 +65,9 @@ struct SourcesView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            searchBar
-                .padding(.horizontal, 20)
-            sourceList
-        }
+        sourceList
         .navigationTitle(L("Sources"))
+        .searchable(text: $sourceSearchText, placement: .navigationBarDrawer(displayMode: .always), prompt: L("搜索"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
@@ -248,11 +245,6 @@ struct SourcesView: View {
         case .newest:
             return list.sorted { ($0.fetchedAt ?? .distantPast) > ($1.fetchedAt ?? .distantPast) }
         }
-    }
-
-    /// U-UI：搜索框。
-    private var searchBar: some View {
-        SearchBar(text: $sourceSearchText, placeholder: L("搜索"))
     }
 
     /// B-3 (0.9.188)：删源确认的标题 / 呈现绑定 / 执行——从 body 里抽

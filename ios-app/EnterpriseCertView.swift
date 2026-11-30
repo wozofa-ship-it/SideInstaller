@@ -22,21 +22,15 @@ struct EnterpriseCertView: View {
     /// 只用 appendStepLog/diagnosticLog；文件页安装仍用它。
     @ObservedObject private var localInstall = LocalHTTPInstallServer.shared
 
-    // 证书材料状态
-    @State private var hasP12 = EnterpriseCertStore.hasP12
-    @State private var hasProvision = EnterpriseCertStore.hasProvision
-    @State private var password = EnterpriseCertStore.password
-    @State private var provisionInfo = EnterpriseCertStore.provisionInfo
-    @State private var certInfo = EnterpriseCertStore.certInfo
-    /// 各 profile 描述文件的到期日缓存（A1）：列表行只读这份缓存，不再每
-    /// 次 body 求值都重解 mobileprovision；由 refreshCertState 后台填充。
+    @State private var hasP12 = false
+    @State private var hasProvision = false
+    @State private var password = ""
+    @State private var provisionInfo: EnterpriseCertStore.ProvisionInfo?
+    @State private var certInfo: EnterpriseCertStore.CertInfo?
     @State private var profileExpirations: [UUID: Date] = [:]
-    /// 上次解析完的证书材料指纹（A1+A2）：与当前指纹相同就跳过重解析。
-    /// 初值即创建时的指纹——@State 初值那次解析（:29–30）用的就是这批文件。
-    @State private var certParsedFingerprint: String? = EnterpriseCertStore.certStateFingerprint()
-    /// 上次解析完时用的证书密码（A1+A2）：密码错误提示只在密码变了才重算。
-    /// 初值 nil——进页第一次 refresh 必须跑一次解析，把密码错提示算出来。
-    @State private var certParsedPassword: String? = nil
+    @State private var certParsedFingerprint: String?
+    @State private var certParsedPassword: String?
+    @State private var certParseTask: Task<Void, Never>?
     @State private var showP12Picker = false
     @State private var showProvisionPicker = false
     // 轻松签式“导入证书库”：一次选 .p12 + 描述文件，配对才进。
@@ -46,8 +40,8 @@ struct EnterpriseCertView: View {
     @State private var certPasswordError: String?
     @State private var confirmingRemoveCert = false
     // 多证书库：profile 列表与激活 profile（见 EnterpriseCertStore）。
-    @State private var profiles = EnterpriseCertStore.profiles()
-    @State private var activeProfileID: UUID? = EnterpriseCertStore.activeProfile()?.id
+    @State private var profiles: [EnterpriseCertProfile] = []
+    @State private var activeProfileID: UUID?
     @State private var showNewProfilePicker = false
     @State private var pendingNewProfileP12: URL?
     @State private var pendingNewProfileProvision: URL?
@@ -711,7 +705,7 @@ struct EnterpriseCertView: View {
         // 根本没动。回滚写盘本身若也失败是磁盘级故障，只能
         // best-effort，原错照常报，不静默吞掉。
         let fm = FileManager.default
-        let oldP12 = try? Data(contentsOf: EnterpriseCertStore.p12URL)
+        let oldP12 = try? EnterpriseCertStore.readCredential(EnterpriseCertStore.p12URL)
         do {
             try EnterpriseCertStore.importP12(from: p12)
             do {
@@ -866,21 +860,30 @@ struct EnterpriseCertView: View {
         // 材料没变、密码没变，解析结果也不会变——跳过重解析（@State 里已是
         // 这批文件 + 这个密码的结果）。密码只在回车提交时才触发 refresh，
         // 所以密码变了一定会进解析，密码错提示不会被跳过。
+        certParseTask?.cancel()
         guard fingerprint != certParsedFingerprint || storePassword != certParsedPassword else { return }
-        Task.detached(priority: .userInitiated) {
+        certParseTask = Task.detached(priority: .userInitiated) {
             let provision = EnterpriseCertStore.provisionInfo
             let cert = EnterpriseCertStore.certInfo
-            let passwordOK = (try? EnterpriseCertStore.identityDERs()) != nil
+            let credentialError: String?
+            do {
+                _ = try EnterpriseCertStore.identityDERs()
+                credentialError = nil
+            } catch {
+                credentialError = error.localizedDescription
+            }
             var expirations: [UUID: Date] = [:]
             for profile in currentProfiles {
+                guard !Task.isCancelled else { return }
                 if let expiration = EnterpriseCertStore.provisionInfo(for: profile)?.expiration {
                     expirations[profile.id] = expiration
                 }
             }
             await MainActor.run {
-                guard fingerprint == EnterpriseCertStore.certStateFingerprint(profiles: currentProfiles),
+                guard !Task.isCancelled,
+                      fingerprint == EnterpriseCertStore.certStateFingerprint(profiles: currentProfiles),
                       storePassword == EnterpriseCertStore.password,
-                      activeID == EnterpriseCertStore.activeProfile(profiles: currentProfiles)?.id
+                      activeID == EnterpriseCertStore.activeProfile()?.id
                 else { return }
                 self.provisionInfo = provision
                 self.certInfo = cert
@@ -892,11 +895,7 @@ struct EnterpriseCertView: View {
                 self.certParsedPassword = storePassword
                 // 密码错不要等到签名才说：p12 解不开就在密码组下红字明说。
                 // 只在已导入 p12 时校验；没导入、或解得开，都不提示。
-                if self.hasP12, !passwordOK {
-                    self.certPasswordError = L("密码错误，请重新输入")
-                } else {
-                    self.certPasswordError = nil
-                }
+                self.certPasswordError = self.hasP12 ? credentialError : nil
             }
         }
     }
