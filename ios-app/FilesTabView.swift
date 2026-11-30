@@ -52,10 +52,13 @@ struct LocalFileItem: Identifiable {
     /// 目录或 DDI/ 里的 Image.dmg、trustcache、BuildManifest。文件页
     /// 默认不把它们混在用户文件里，收到系统文件组里，需要时再展开。
     var isSystem: Bool {
-        if isDirectory { return name == "DDI" }
-        let ddiNames: Set<String> = ["Image.dmg", "Image.dmg.trustcache", "BuildManifest.plist"]
-        guard ddiNames.contains(name) else { return false }
-        return relativeDir.isEmpty || relativeDir == "DDI" || relativeDir.hasPrefix("DDI/")
+        let systemDirectories: Set<String> = ["ddi", "ddi-cryptex"]
+        let firstDirectory = relativeDir.split(separator: "/").first?.lowercased()
+        if let firstDirectory, systemDirectories.contains(firstDirectory) { return true }
+        guard relativeDir.isEmpty else { return false }
+        if isDirectory { return systemDirectories.contains(name.lowercased()) }
+        return ["image.dmg", "image.dmg.trustcache", "buildmanifest.plist",
+                "image.dmg.cryptex_info", "image.dmg.root_hash"].contains(name.lowercased())
     }
 }
 
@@ -364,7 +367,7 @@ struct FilesTabView: View {
             } else if !item.isSystem {
                 p.others.append(item)
             }
-            if item.isSystem { p.systemFiles.append(item) }
+            if item.isSystem, item.relativeDir.isEmpty { p.systemFiles.append(item) }
         }
         return p
     }
@@ -1124,41 +1127,16 @@ struct FilesTabView: View {
         // 字典（路径/包名各一），传进各行构建函数；行内不再各做一次
         // filter/first(where:)。全是每求值现算的纯派生，不缓存
         // （@State 新增 0）。
-        let partition = filePartition
-        let renewalByPath = Dictionary(renewalSources.map { ($0.ipaPath, $0) },
-                                       uniquingKeysWith: { first, _ in first })
-        let renewalByBundleID = Dictionary(renewalSources.map { ($0.bundleID, $0) },
-                                           uniquingKeysWith: { first, _ in first })
         NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    // 0.9.187：五 tab 全部用 BrandHeader（应用/源页已有）。
-                    StatusDot(text: fileCountText(count: files.count, totalSize: partition.totalSize),
-                              color: files.isEmpty ? Theme.muted : Theme.positive)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    .cascadeItem(0)
-                    if fileView == .files {
-                        filesBranchContent(partition: partition,
-                                           renewalByPath: renewalByPath,
-                                           renewalByBundleID: renewalByBundleID)
-                    } else {
-                        libraryBranchContent
-                    }
-                    // 页尾（原来顶栏区的安装状态、导入卡、计数都到这里）：
-                    // 安装状态平时不显示，安装进行中/失败时才出现。
-                    bodyFooter(partition: partition)
+            Group {
+                if fileView == .files {
+                    fileScreen.searchable(
+                        text: $fileSearchText,
+                        placement: .navigationBarDrawer(displayMode: .automatic),
+                        prompt: L("搜索文件名 / App 名 / Bundle ID"))
+                } else {
+                    fileScreen
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 20)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .refreshable {
-                // F2 (0.9.141): pull to rescan the file library. refreshFiles
-                // scans on a detached task and lands on the main actor; the
-                // spinner clears when the call returns and the list updates
-                // as soon as the scan lands.
-                refreshFiles()
             }
             .navigationTitle(L("文件列表"))
             .navigationBarTitleDisplayMode(.inline)
@@ -1369,9 +1347,39 @@ struct FilesTabView: View {
         }
     }
 
-    /// A-38-A5：body 拆分——文件列表分支（切栏区 / 搜索排序行 / 列表区）。
-    /// 内容与原 body 一字不动，只把派生值换成 body-local 的 partition
-    /// 与续签源字典（行内不再各做一次 filter/first(where:)）。
+    private var fileScreen: some View {
+        let partition = filePartition
+        let renewalByPath = Dictionary(renewalSources.map { ($0.ipaPath, $0) },
+                                       uniquingKeysWith: { first, _ in first })
+        let renewalByBundleID = Dictionary(renewalSources.map { ($0.bundleID, $0) },
+                                           uniquingKeysWith: { first, _ in first })
+        return ScrollView {
+            LazyVStack(spacing: 10) {
+                if fileView == .files {
+                    filesBranchContent(partition: partition,
+                                       renewalByPath: renewalByPath,
+                                       renewalByBundleID: renewalByBundleID)
+                } else {
+                    libraryBranchContent
+                }
+                // 页尾（原来顶栏区的安装状态、导入卡、计数都到这里）：
+                // 安装状态平时不显示，安装进行中/失败时才出现。
+                bodyFooter(partition: partition)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .refreshable {
+            // F2 (0.9.141): pull to rescan the file library. refreshFiles
+            // scans on a detached task and lands on the main actor; the
+            // spinner clears when the call returns and the list updates
+            // as soon as the scan lands.
+            refreshFiles()
+        }
+    }
+
     @ViewBuilder
     private func filesBranchContent(partition: FilePartition,
                                     renewalByPath: [String: RenewalSourceEntry],
@@ -1383,7 +1391,7 @@ struct FilesTabView: View {
         }
         // 轻松签文件列表式切栏（只过滤 IPA 行）：放搜索框上面，
         // 跟证书页应用库切栏同例，segmented 样式。
-        Picker("", selection: $fileTab) {
+        Picker(L("文件列表"), selection: $fileTab) {
             Text(L("未签名 (%d)", partition.unsigned)).tag(FileListTab.unsigned)
             Text(L("已签名 (%d)", partition.signed)).tag(FileListTab.signed)
         }
@@ -1397,76 +1405,27 @@ struct FilesTabView: View {
             selection = []
             selecting = false
         }
-        // F-1 (0.9.167)：类型分段——跟上面切栏同款 segmented，叠加
-        // 在切栏 + 搜索之上；IPA/ZIP 是各语言通用的缩写，不走 L()。
-        fileSearchBar
-            // B-1 (0.9.184): a Bundle ID search only matched rows the
-            // list had already parsed — `matching` reads the ID from
-            // `fileIPAInfo`, which visible-row `.task`s fill lazily, and
-            // `refreshFiles` only scans. So an IPA never scrolled into
-            // view was unfindable by its Bundle ID. When a query is up,
-            // parse the current tab's unparsed IPAs now (the loader
-            // dedupes by its tried-sets and writes back through its
-            // batcher, so the filter re-evaluates as infos land).
-            .task(id: fileSearchText) {
-                guard !fileSearchText.isEmpty else { return }
-                // Same filter set as `filteredIPAs` below — only the
-                // rows this search can show.
-                for item in partition.ipas where item.isIPA && fileTabMatches(item) && fileTypeMatches(item) && fileIPAInfo[item.url.path] == nil {
-                    loadFileIPAInfoAndIcon(for: item)
-                }
-            }
-        // 排序：只改显示顺序（IPA 列表、文件夹内列表、其他文件
-        // 组都按同一规则排）；默认保持扫描顺序，不动老习惯。
-        HStack {
-            Menu {
-                Picker("", selection: $fileTypeFilter) {
-                    Text(L("All")).tag(FileTypeFilter.all)
-                    Text(verbatim: "IPA").tag(FileTypeFilter.ipa)
-                    Text(verbatim: "ZIP").tag(FileTypeFilter.zip)
-                    Text(L("Folder")).tag(FileTypeFilter.folder)
-                }
-                Divider()
-                ForEach(FileSort.allCases, id: \.self) { option in
-                    Button {
-                        fileSortRaw = option.rawValue
-                    } label: {
-                        if fileSort == option {
-                            Label(option.label, systemImage: "checkmark")
-                        } else {
-                            Text(option.label)
-                        }
-                    }
-                }
-            } label: {
-                Label(L("排序：%@", fileSort.label), systemImage: "line.3.horizontal.decrease.circle")
-                    .font(.subheadline.weight(.semibold))
-            }
-            Spacer()
-            // F-1 (0.9.188)：清理重复——只在根目录视图出现，仅当有重复组时
-            // 才显示（计数 = 待删份数）。候选集是当前切栏的 IPA 全量
-            // （递归整棵树，不论搜索词与类型筛选）；Signed 目录、未解析
-            // 与版本/构建号缺失的行不进分组。计数首次需要时才触发解析
-            // （下面 .task，同搜索任务同款循环），不在 onAppear 全量解析。
-            if currentDir.isEmpty, !duplicates.toDelete.isEmpty {
-                Button {
-                    CZFHaptics.impact(.light)
-                    pendingDuplicateCleanup = duplicates
-                } label: {
-                    Text(L("Clean up old copies (%d)", duplicates.toDelete.count))
-                }
-                .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-                .controlSize(.small)
-            }
-        }
-        // F-1 (0.9.188)：计数首次需要时，对候选集里未解析的 IPA 调一次
-        // loadFileIPAInfoAndIcon（复用搜索任务同款循环）；解析结果经批量
-        // 写回落进 fileIPAInfo 后上面按钮的计数自行重算。tried 集在
-        // loadFileIPAInfoAndIcon 内去重，重复触发不重复读盘。
-        .task(id: "\(fileTab == .unsigned ? "unsigned" : "signed")-\(filesRefreshGeneration)") {
-            for item in partition.ipas where item.isIPA && !item.isSigned && fileIPAInfo[item.url.path] == nil {
+        .task(id: fileSearchText) {
+            guard !fileSearchText.isEmpty else { return }
+            for item in partition.ipas where fileTabMatches(item) && fileTypeMatches(item) && fileIPAInfo[item.url.path] == nil {
                 loadFileIPAInfoAndIcon(for: item)
             }
+        }
+        .task(id: filesRefreshGeneration) {
+            for item in partition.ipas where !item.isSigned && fileIPAInfo[item.url.path] == nil {
+                loadFileIPAInfoAndIcon(for: item)
+            }
+        }
+        if currentDir.isEmpty, !duplicates.toDelete.isEmpty {
+            Button {
+                CZFHaptics.impact(.light)
+                pendingDuplicateCleanup = duplicates
+            } label: {
+                Text(L("Clean up old copies (%d)", duplicates.toDelete.count))
+            }
+            .buttonStyle(SecondaryButtonStyle(), sound: .tap)
+            .controlSize(.small)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         if !currentDir.isEmpty {
             let dirItems = currentDirItems
@@ -1514,16 +1473,7 @@ struct FilesTabView: View {
         } else if files.isEmpty {
             emptyCard.cascadeItem(2)
         } else {
-            // 0.9.187：IPA 组补 SectionTitle 同款组头（计数读切栏计数，
-            // 与搜索无关）；其他文件、系统文件拆开渲染，不再合并扁平列表。
-            VStack(alignment: .leading, spacing: 12) {
-                SectionTitle(title: fileTab == .unsigned
-                             ? L("未签名 (%d)", partition.unsigned)
-                             : L("已签名 (%d)", partition.signed),
-                             systemImage: "app.badge")
-                ipaList(partition: partition, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
-            }
-            .cascadeItem(2)
+            ipaList(partition: partition, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
             if fileTab == .unsigned {
                 // F-1 (0.9.167)：类型筛选叠到其他文件 + 系统文件组上。
                 // 0.9.187：两组拆开；空 Custom/Inbox 文件夹在根目录隐藏
@@ -1606,12 +1556,15 @@ struct FilesTabView: View {
         } else if let error = lanServer.lastError {
             Text(error).font(.footnote).foregroundStyle(Theme.negative)
         }
-        if let free = availableSpace {
-            Text(L("Free space: %@", ByteCountFormatter.string(fromByteCount: free, countStyle: .file)))
-                .font(.footnote)
-                .foregroundStyle(Theme.muted)
-                .frame(maxWidth: .infinity, alignment: .center)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(fileCountText(count: files.count, totalSize: partition.totalSize))
+            if let free = availableSpace {
+                Text(L("Free space: %@", ByteCountFormatter.string(fromByteCount: free, countStyle: .file)))
+            }
         }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// F6 (0.9.155): device free space — the same
@@ -1760,6 +1713,21 @@ struct FilesTabView: View {
                 Label(L("Refresh"), systemImage: "arrow.clockwise")
             }
             if fileView == .files {
+                Menu {
+                    Picker(L("排序：%@", fileSort.label), selection: $fileSortRaw) {
+                        ForEach(FileSort.allCases, id: \.self) { option in
+                            Text(option.label).tag(option.rawValue)
+                        }
+                    }
+                    Picker("", selection: $fileTypeFilter) {
+                        Text(L("All")).tag(FileTypeFilter.all)
+                        Text(verbatim: "IPA").tag(FileTypeFilter.ipa)
+                        Text(verbatim: "ZIP").tag(FileTypeFilter.zip)
+                        Text(L("Folder")).tag(FileTypeFilter.folder)
+                    }
+                } label: {
+                    Label(L("排序：%@", fileSort.label), systemImage: "line.3.horizontal.decrease.circle")
+                }
                 Button(role: .destructive) { confirmEmptyFolderCleanup() } label: {
                     Label(L("清理空文件夹"), systemImage: "trash")
                 }
@@ -2028,11 +1996,6 @@ struct FilesTabView: View {
                    message: L("还没有文件。点上面「导入文件」放 IPA 进来，或在源页面下载后这里会出现。"),
                    systemImage: "folder")
             .padding(.vertical, 20)
-    }
-
-    /// 文件页顶部搜索条：按名字过滤当前视图（根目录各组、或当前文件夹内）。
-    private var fileSearchBar: some View {
-        SearchBar(text: $fileSearchText, placeholder: L("搜索文件名 / App 名 / Bundle ID"))
     }
 
     /// 当前文件夹返回条：点回上级（根目录就回文件组）。
@@ -2391,7 +2354,7 @@ struct FilesTabView: View {
             return true
         }
         switch first.lowercased() {
-        case "ddi", "reports", "isideload", "rp_pairing_file.plist":
+        case "ddi", "ddi-cryptex", "reports", "isideload", "rp_pairing_file.plist":
             return true
         case "custom", "signed":
             if components.count == 1 { return true }
