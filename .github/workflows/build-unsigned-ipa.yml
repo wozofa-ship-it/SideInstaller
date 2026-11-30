@@ -2,6 +2,12 @@ name: Build Unsigned IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ui-redesign]
+
+concurrency:
+  group: unsigned-ipa-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -68,6 +74,7 @@ jobs:
       # latest release is never published as latest, so re-dispatching an
       # old commit can't downgrade anyone.
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
