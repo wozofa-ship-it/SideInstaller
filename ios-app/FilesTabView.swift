@@ -1148,15 +1148,6 @@ struct FilesTabView: View {
                               color: files.isEmpty ? Theme.muted : Theme.positive)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     .cascadeItem(0)
-                    // U-UI：文件页顶部分段——文件列表 / 应用文件夹库（证书页搬来的库）。
-                    Picker("", selection: $fileView) {
-                        Text(L("File")).tag(FileViewTab.files)
-                        Text(L("应用文件夹库")).tag(FileViewTab.library)
-                    }
-                    .pickerStyle(.menu)
-                    .tint(Theme.accent)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .cascadeItem(0)
                     if fileView == .files {
                         filesBranchContent(partition: partition,
                                            renewalByPath: renewalByPath,
@@ -1405,15 +1396,6 @@ struct FilesTabView: View {
         }
         // F-1 (0.9.167)：类型分段——跟上面切栏同款 segmented，叠加
         // 在切栏 + 搜索之上；IPA/ZIP 是各语言通用的缩写，不走 L()。
-        Picker("", selection: $fileTypeFilter) {
-            Text(L("All")).tag(FileTypeFilter.all)
-            Text(verbatim: "IPA").tag(FileTypeFilter.ipa)
-            Text(verbatim: "ZIP").tag(FileTypeFilter.zip)
-            Text(L("Folder")).tag(FileTypeFilter.folder)
-        }
-        .pickerStyle(.menu)
-        .tint(Theme.accent)
-        .frame(maxWidth: .infinity, alignment: .leading)
         fileSearchBar
             // B-1 (0.9.184): a Bundle ID search only matched rows the
             // list had already parsed — `matching` reads the ID from
@@ -1435,6 +1417,13 @@ struct FilesTabView: View {
         // 组都按同一规则排）；默认保持扫描顺序，不动老习惯。
         HStack {
             Menu {
+                Picker("", selection: $fileTypeFilter) {
+                    Text(L("All")).tag(FileTypeFilter.all)
+                    Text(verbatim: "IPA").tag(FileTypeFilter.ipa)
+                    Text(verbatim: "ZIP").tag(FileTypeFilter.zip)
+                    Text(L("Folder")).tag(FileTypeFilter.folder)
+                }
+                Divider()
                 ForEach(FileSort.allCases, id: \.self) { option in
                     Button {
                         fileSortRaw = option.rawValue
@@ -1447,7 +1436,7 @@ struct FilesTabView: View {
                     }
                 }
             } label: {
-                Label(L("排序：%@", fileSort.label), systemImage: "arrow.up.arrow.down")
+                Label(L("排序：%@", fileSort.label), systemImage: "line.3.horizontal.decrease.circle")
                     .font(.subheadline.weight(.semibold))
             }
             Spacer()
@@ -1596,12 +1585,19 @@ struct FilesTabView: View {
     @ViewBuilder
     private func bodyFooter(partition: FilePartition) -> some View {
         fileInstallStatus
-        importCard.cascadeItem(5)
-        lanCard.cascadeItem(6)
-        Text(fileCountText(count: files.count, totalSize: partition.totalSize))
-            .font(.footnote)
-            .foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity, alignment: .center)
+        if let importError {
+            Text(importError).font(.footnote).foregroundStyle(Theme.negative)
+        }
+        if opBusy {
+            ProgressView(L("处理中…"))
+        } else if let opMessage {
+            Text(opMessage).font(.footnote).foregroundStyle(opFailed ? Theme.negative : Theme.positive)
+        }
+        if lanServer.isRunning {
+            lanSection
+        } else if let error = lanServer.lastError {
+            Text(error).font(.footnote).foregroundStyle(Theme.negative)
+        }
         if let free = Self.freeSpaceBytes {
             Text(L("Free space: %@", ByteCountFormatter.string(fromByteCount: free, countStyle: .file)))
                 .font(.footnote)
@@ -1732,6 +1728,10 @@ struct FilesTabView: View {
     /// A-38-A5：body 拆分——右上角 ••• 菜单（导入 / 新建文件夹 / 刷新 / 选择）。
     private var fileMenu: some View {
         Menu {
+            Picker("", selection: $fileView) {
+                Text(L("File")).tag(FileViewTab.files)
+                Text(L("应用文件夹库")).tag(FileViewTab.library)
+            }
             Button { showImporter = true } label: {
                 Label(L("导入文件"), systemImage: "square.and.arrow.down")
             }
@@ -1740,6 +1740,11 @@ struct FilesTabView: View {
                 showNewFolderAlert = true
             } label: {
                 Label(L("新建文件夹"), systemImage: "folder.badge.plus")
+            }
+            Button {
+                if lanServer.isRunning { lanServer.stop() } else { lanServer.start() }
+            } label: {
+                Label(lanServer.isRunning ? L("关闭局域网传输") : L("开启局域网传输"), systemImage: "wifi")
             }
             Button {
                 refreshFiles(resetDir: true)
