@@ -165,15 +165,18 @@ struct RootView: View {
         TabView(selection: tabSelection) {
             FilesTabView()
                 .blueTopBar()
+                .safeAreaInset(edge: .bottom, spacing: 0) { InstallShortcut(open: openInstallSheet) }
                 .tabItem { Label(L("File"), systemImage: "folder") }
                 .tag(Page.files)
             NavigationStack { AppsView(manager: appsManager) }
                 .blueTopBar()
+                .safeAreaInset(edge: .bottom, spacing: 0) { InstallShortcut(open: openInstallSheet) }
                 .tabItem { Label(L("Apps"), systemImage: "square.grid.2x2") }
                 .tag(Page.apps)
                 .badge(appsManager.expiringSoon > 0 ? Text("\(appsManager.expiringSoon)") : nil)
             NavigationStack { SourcesView() }
                 .blueTopBar()
+                .safeAreaInset(edge: .bottom, spacing: 0) { InstallShortcut(open: openInstallSheet) }
                 .tabItem { Label(L("Sources"), systemImage: "storefront") }
                 .tag(Page.sources)
                 // F-D (0.9.156): the Apps tab's expiring-soon badge, but for
@@ -181,9 +184,11 @@ struct RootView: View {
                 .badge(sourcesManager.availableUpdateCount > 0 ? Text("\(sourcesManager.availableUpdateCount)") : nil)
             NavigationStack { DownloadsListView() }
                 .blueTopBar()
+                .safeAreaInset(edge: .bottom, spacing: 0) { InstallShortcut(open: openInstallSheet) }
                 .tabItem { Label(L("Download"), systemImage: "arrow.down.circle") }
                 .tag(Page.downloads)
             SettingsView(isTab: true, enterpriseRequest: $settingsEnterpriseRequest, logRequest: $settingsLogRequest, accountRequest: $settingsAccountRequest, certRequest: $settingsCertRequest)
+                .safeAreaInset(edge: .bottom, spacing: 0) { InstallShortcut(open: openInstallSheet) }
                 .tabItem { Label(L("Settings"), systemImage: "gearshape") }
                 .tag(Page.settings)
         }
@@ -266,32 +271,6 @@ struct RootView: View {
                 .popupStack(installEntries, onBackdropTap: installBackdropTap) { entry in
                     card(for: entry)
                 }
-        }
-        // U-UI：安装进行中/刚跑完时各 tab 底部浮一颗 pill，点开就是
-        // 原来的安装页（ContentView 原样搬进 sheet，逻辑不动）；
-        // 没跑过时不显示，不占地方。文案复用 L("Install")，0 新 key。
-        .overlay(alignment: .bottom) {
-            if engine.isRunning || engine.overallProgress > 0 || engine.finished {
-                Button { openInstallSheet() } label: {
-                    HStack(spacing: 6) {
-                        if engine.isRunning {
-                            ProgressView().tint(.white)
-                        } else {
-                            Image(systemName: "checkmark.circle.fill")
-                        }
-                        Text(L("Install"))
-                        Image(systemName: "chevron.up")
-                            .font(.caption2.weight(.bold))
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Capsule().fill(Theme.topBarFill))
-                }
-                .buttonStyle(.plain)
-                .padding(.bottom, 8)
-            }
         }
         // Over the tab bar too, so the whole app dims behind the popups.
         .popupStack(showInstallSheet ? otherEntries : entries,
@@ -819,4 +798,34 @@ struct TwoFactorSheet: View {
 enum ToolPopup: Hashable {
     case error(String)
     case success(String)
+}
+
+private struct InstallShortcut: View {
+    @Environment(Engine.self) private var engine
+    let open: () -> Void
+
+    var body: some View {
+        if engine.isRunning || engine.overallProgress > 0 || engine.finished {
+            Button(action: open) {
+                HStack(spacing: 8) {
+                    if engine.isRunning {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: engine.finished ? "checkmark.circle.fill" : "exclamationmark.circle")
+                    }
+                    Text(L("Install"))
+                    Spacer()
+                    Image(systemName: "chevron.up")
+                        .font(.caption.weight(.semibold))
+                }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.accent)
+            .background(Color(uiColor: .secondarySystemGroupedBackground))
+        }
+    }
 }

@@ -3572,75 +3572,79 @@ final class Engine {
         log("=== Starting enterprise-cert install ===")
 
         pipelineTask = Task { @MainActor in
-            // runStarted() 是 @MainActor（InstallActivity 类级隔离），
-            // 本入口现也带 @MainActor（B-3，0.9.164）；Task 头一句仍在
-            // 任何管线工作之前，写法不动。
-            InstallActivity.shared.runStarted()
-            var outcome: InstallActivity.Outcome = .stopped
-            var tunnelAcquired = false
-            do {
-                // SIDE-2：隧道按需开——同 runOneClick，管线开始拿租约、收尾统一还。
-                guard await acquireTunnel() else {
-                    if Task.isCancelled { throw CancellationError() }
-                    throw EngineError.message(BuiltinTunnel.useBuiltinDirectly
-                        ? L("The built-in tunnel couldn't start. See the log for the reason, then try again.")
-                        : L("LocalDevVPN isn't connected. Connect it, then try again."))
+            await MobileDataMode.shared.run(.install) {
+                // runStarted() 是 @MainActor（InstallActivity 类级隔离），
+                // 本入口现也带 @MainActor（B-3，0.9.164）；Task 头一句仍在
+                // 任何管线工作之前，写法不动。
+                InstallActivity.shared.runStarted()
+                var outcome: InstallActivity.Outcome = .stopped
+                var tunnelAcquired = false
+                do {
+                    // SIDE-2：隧道按需开——同 runOneClick，管线开始拿租约、收尾统一还。
+                    guard await acquireTunnel() else {
+                        if Task.isCancelled { throw CancellationError() }
+                        throw EngineError.message(BuiltinTunnel.useBuiltinDirectly
+                            ? L("The built-in tunnel couldn't start. See the log for the reason, then try again.")
+                            : L("LocalDevVPN isn't connected. Connect it, then try again."))
+                    }
+                    tunnelAcquired = true
+                    try await ensureNetwork()
+                    try await pairAndConnect(signsInEarly: false)
+                    startLinkKeepalive()
+                    // SIDE-33 B-1：配对边界复核取消——取消落在配对等待期间时，
+                    // onDeviceQueue 跑完才返回，这里拦住，不再继续签名/安装。
+                    try Task.checkCancellation()
+                    downloadedIPAPath = ipaURL.path
+                    downloadedSource = .custom
+                    try await signAppWithCert(mods: mods)
+                    // SIDE-33 B-1：签名边界复核取消。
+                    try Task.checkCancellation()
+                    try await install(prestaged: nil)
+                    // SIDE-33 B-1：安装边界复核取消——拦在 finishSuccess() 之前，不谎报成功。
+                    try Task.checkCancellation()
+                    finishSuccess()
+                    outcome = .installed
+                } catch is CancellationError {
+                    outcome = .cancelled
+                    log("Install cancelled.")
+                    for s in Step.allCases { stepStates[s] = .pending }
+                    installProgress = 0
+                    // B-1：照抄 runOneClick 取消分支——清掉设备摘要，
+                    // 否则状态 pill 还显示上一轮设备，盖住隧道状态。
+                    deviceSummary = nil
+                    deviceUDID = nil
+                    deviceName = nil
+                    setGuide(nil)
+                } catch {
+                    let msg = userFacingErrorMessage(error)
+                    let raw = String(describing: error)
+                    lastError = msg
+                    log("⛔️ Stopped: \(raw)")
+                    failActiveStep(to: .failed)
+                    // F-A (0.9.155): 同 runOneClick——失败也记一条历史
+                    // （成功路的 `finishSuccess` 是另一出口，一跑只记一条）。
+                    // B-3 (0.9.170): `ipaURL` 是本入口的参数，签名前失败时
+                    // `signedAppBundleID()` 还是 nil，就读它的包名。
+                    InstallHistoryStore.recordFailure(appName: installedAppName,
+                                                      version: signedAppVersion() ?? downloadedVersion,
+                                                      identity: historyIdentityOverride ?? normalizedAppleID,
+                                                      reason: msg,
+                                                      bundleID: failureRecordBundleID(ipaURL: ipaURL))
                 }
-                tunnelAcquired = true
-                try await ensureNetwork()
-                try await pairAndConnect()
-                // SIDE-33 B-1：配对边界复核取消——取消落在配对等待期间时，
-                // onDeviceQueue 跑完才返回，这里拦住，不再继续签名/安装。
-                try Task.checkCancellation()
-                downloadedIPAPath = ipaURL.path
-                downloadedSource = .custom
-                try await signAppWithCert(mods: mods)
-                // SIDE-33 B-1：签名边界复核取消。
-                try Task.checkCancellation()
-                try await install(prestaged: nil)
-                // SIDE-33 B-1：安装边界复核取消——拦在 finishSuccess() 之前，不谎报成功。
-                try Task.checkCancellation()
-                finishSuccess()
-                outcome = .installed
-            } catch is CancellationError {
-                outcome = .cancelled
-                log("Install cancelled.")
-                for s in Step.allCases { stepStates[s] = .pending }
-                installProgress = 0
-                // B-1：照抄 runOneClick 取消分支——清掉设备摘要，
-                // 否则状态 pill 还显示上一轮设备，盖住隧道状态。
-                deviceSummary = nil
-                deviceUDID = nil
-                deviceName = nil
-                setGuide(nil)
-            } catch {
-                let msg = userFacingErrorMessage(error)
-                let raw = String(describing: error)
-                lastError = msg
-                log("⛔️ Stopped: \(raw)")
-                failActiveStep(to: .failed)
-                // F-A (0.9.155): 同 runOneClick——失败也记一条历史
-                // （成功路的 `finishSuccess` 是另一出口，一跑只记一条）。
-                // B-3 (0.9.170): `ipaURL` 是本入口的参数，签名前失败时
-                // `signedAppBundleID()` 还是 nil，就读它的包名。
-                InstallHistoryStore.recordFailure(appName: installedAppName,
-                                                  version: signedAppVersion() ?? downloadedVersion,
-                                                  identity: historyIdentityOverride ?? normalizedAppleID,
-                                                  reason: msg,
-                                                  bundleID: failureRecordBundleID(ipaURL: ipaURL))
+                InstallActivity.shared.runEnded(outcome)
+                if tunnelAcquired { releaseTunnel() }
+                stopLinkKeepalive()
+                stopBackgroundWork()
+                // C20：签好的包解在 tmp/<名>_<uuid>_extracted，收尾删掉它再置 nil；
+                // 删失败静默（helper 内 try?）；目录名带唯一 UUID，下次签同名也不会复用它。
+                if let signed = signedAppPath { Self.discardSignedBundle(at: signed) }
+                signedAppPath = nil
+                // B2：收尾注销配对窗口期的源路径登记（与起跑登记配对）。
+                installingSourcePath = nil
+                isRunning = false
+                isCancelling = false
+                pairingPIN = nil
             }
-            InstallActivity.shared.runEnded(outcome)
-            if tunnelAcquired { releaseTunnel() }
-            stopBackgroundWork()
-            // C20：签好的包解在 tmp/<名>_<uuid>_extracted，收尾删掉它再置 nil；
-            // 删失败静默（helper 内 try?）；目录名带唯一 UUID，下次签同名也不会复用它。
-            if let signed = signedAppPath { Self.discardSignedBundle(at: signed) }
-            signedAppPath = nil
-            // B2：收尾注销配对窗口期的源路径登记（与起跑登记配对）。
-            installingSourcePath = nil
-            isRunning = false
-            isCancelling = false
-            pairingPIN = nil
         }
     }
 
@@ -3727,20 +3731,6 @@ final class Engine {
             log("⛔️ iOS \(osVersionText) isn't supported — SideInstaller needs iOS \(Engine.minimumTunnelOSText) or later.")
             return
         }
-        // B-1 (0.9.170): the signed IPA's own minimum — runOneClick's
-        // custom path (:959) and installOneCustomIPA (:2692) both refuse
-        // up front; this entry didn't, so a too-new IPA burned pairing,
-        // unpack and upload before failing at install/start time. Same
-        // check, same wording; an IPA that won't parse never blocks
-        // (`minOSBlockReason`'s `guard let minOS`).
-        if let info = IPALibrary.appInfo(at: ipaURL),
-           let reason = Self.minOSBlockReason(info: info,
-                                              runningOn: ProcessInfo.processInfo.operatingSystemVersion,
-                                              osText: osVersionText) {
-            lastError = reason
-            log("⛔️ \(reason)")
-            return
-        }
         guard canSelfPair || hasPairingFile else {
             setGuide(Guides.importPairing)
             log("⛔️ A pairing file is needed: import a pairing file first, then install.")
@@ -3779,86 +3769,98 @@ final class Engine {
         log("=== Installing already-signed IPA ===")
 
         pipelineTask = Task { @MainActor in
-            // 修法：同企业路——runStarted() 是 @MainActor，本入口现也带
-            // @MainActor（B-3，0.9.164）；放进 Task 头一句，仍在任何管线
-            // 工作之前，写法不动。
-            InstallActivity.shared.runStarted()
-            var outcome: InstallActivity.Outcome = .stopped
-            var tunnelAcquired = false
-            do {
-                // SIDE-2：隧道按需开——同 runOneClick，管线开始拿租约、收尾统一还。
-                guard await acquireTunnel() else {
-                    if Task.isCancelled { throw CancellationError() }
-                    throw EngineError.message(BuiltinTunnel.useBuiltinDirectly
-                        ? L("The built-in tunnel couldn't start. See the log for the reason, then try again.")
-                        : L("LocalDevVPN isn't connected. Connect it, then try again."))
-                }
-                tunnelAcquired = true
-                try await ensureNetwork()
-                try await pairAndConnect()
-                // SIDE-33 B-1：配对边界复核取消——取消落在配对等待期间时，
-                // onDeviceQueue 跑完才返回，这里拦住，不再继续解包/安装。
-                try Task.checkCancellation()
-                downloadedIPAPath = ipaURL.path
-                downloadedSource = .custom
-                setStep(.sign, .active)
-                let bundle: String
+            await MobileDataMode.shared.run(.install) {
+                // 修法：同企业路——runStarted() 是 @MainActor，本入口现也带
+                // @MainActor（B-3，0.9.164）；放进 Task 头一句，仍在任何管线
+                // 工作之前，写法不动。
+                InstallActivity.shared.runStarted()
+                var outcome: InstallActivity.Outcome = .stopped
+                var tunnelAcquired = false
                 do {
-                    bundle = try await onSignQueue { try self.performExtract(ipa: ipaURL.path) }
+                    let systemVersion = osVersionText
+                    let minimumOSFailure = try await onSignQueue {
+                        guard let info = IPALibrary.appInfo(at: ipaURL) else { return nil as String? }
+                        return Self.minOSBlockReason(info: info,
+                                                     runningOn: ProcessInfo.processInfo.operatingSystemVersion,
+                                                     osText: systemVersion)
+                    }
+                    if let minimumOSFailure { throw EngineError.message(minimumOSFailure) }
+                    // SIDE-2：隧道按需开——同 runOneClick，管线开始拿租约、收尾统一还。
+                    guard await acquireTunnel() else {
+                        if Task.isCancelled { throw CancellationError() }
+                        throw EngineError.message(BuiltinTunnel.useBuiltinDirectly
+                            ? L("The built-in tunnel couldn't start. See the log for the reason, then try again.")
+                            : L("LocalDevVPN isn't connected. Connect it, then try again."))
+                    }
+                    tunnelAcquired = true
+                    try await ensureNetwork()
+                    try await pairAndConnect(signsInEarly: false)
+                    startLinkKeepalive()
+                    // SIDE-33 B-1：配对边界复核取消——取消落在配对等待期间时，
+                    // onDeviceQueue 跑完才返回，这里拦住，不再继续解包/安装。
+                    try Task.checkCancellation()
+                    downloadedIPAPath = ipaURL.path
+                    downloadedSource = .custom
+                    setStep(.sign, .active)
+                    let bundle: String
+                    do {
+                        bundle = try await onSignQueue { try self.performExtract(ipa: ipaURL.path) }
+                    } catch {
+                        // A21-2：解包失败的解包目录由 Rust 自清；这里只扫 24 小时以上的陈旧目录。
+                        Self.discardExtraction(forIPA: ipaURL.path)
+                        throw error
+                    }
+                    signedAppPath = bundle
+                    signedDisplayName = signedAppName()
+                    setStep(.sign, .done)
+                    // SIDE-33 B-1：解包边界复核取消。
+                    try Task.checkCancellation()
+                    try await install(prestaged: nil)
+                    // SIDE-33 B-1：安装边界复核取消——拦在 finishSuccess() 之前，不谎报成功。
+                    try Task.checkCancellation()
+                    finishSuccess()
+                    outcome = .installed
+                } catch is CancellationError {
+                    outcome = .cancelled
+                    log("Install cancelled.")
+                    for s in Step.allCases { stepStates[s] = .pending }
+                    installProgress = 0
+                    // B-1：照抄 runOneClick 取消分支——清掉设备摘要，
+                    // 否则状态 pill 还显示上一轮设备，盖住隧道状态。
+                    deviceSummary = nil
+                    deviceUDID = nil
+                    deviceName = nil
+                    setGuide(nil)
                 } catch {
-                    // A21-2：解包失败的解包目录由 Rust 自清；这里只扫 24 小时以上的陈旧目录。
-                    Self.discardExtraction(forIPA: ipaURL.path)
-                    throw error
+                    let msg = userFacingErrorMessage(error)
+                    let raw = String(describing: error)
+                    lastError = msg
+                    log("⛔️ Stopped: \(raw)")
+                    failActiveStep(to: .failed)
+                    // F-A (0.9.155): 同 runOneClick——失败也记一条历史
+                    // （成功路的 `finishSuccess` 是另一出口，一跑只记一条）。
+                    // B-3 (0.9.170): `ipaURL` 是本入口的参数，签名前失败时
+                    // `signedAppBundleID()` 还是 nil，就读它的包名。
+                    InstallHistoryStore.recordFailure(appName: installedAppName,
+                                                      version: signedAppVersion() ?? downloadedVersion,
+                                                      identity: historyIdentityOverride ?? normalizedAppleID,
+                                                      reason: msg,
+                                                      bundleID: failureRecordBundleID(ipaURL: ipaURL))
                 }
-                signedAppPath = bundle
-                signedDisplayName = signedAppName()
-                setStep(.sign, .done)
-                // SIDE-33 B-1：解包边界复核取消。
-                try Task.checkCancellation()
-                try await install(prestaged: nil)
-                // SIDE-33 B-1：安装边界复核取消——拦在 finishSuccess() 之前，不谎报成功。
-                try Task.checkCancellation()
-                finishSuccess()
-                outcome = .installed
-            } catch is CancellationError {
-                outcome = .cancelled
-                log("Install cancelled.")
-                for s in Step.allCases { stepStates[s] = .pending }
-                installProgress = 0
-                // B-1：照抄 runOneClick 取消分支——清掉设备摘要，
-                // 否则状态 pill 还显示上一轮设备，盖住隧道状态。
-                deviceSummary = nil
-                deviceUDID = nil
-                deviceName = nil
-                setGuide(nil)
-            } catch {
-                let msg = userFacingErrorMessage(error)
-                let raw = String(describing: error)
-                lastError = msg
-                log("⛔️ Stopped: \(raw)")
-                failActiveStep(to: .failed)
-                // F-A (0.9.155): 同 runOneClick——失败也记一条历史
-                // （成功路的 `finishSuccess` 是另一出口，一跑只记一条）。
-                // B-3 (0.9.170): `ipaURL` 是本入口的参数，签名前失败时
-                // `signedAppBundleID()` 还是 nil，就读它的包名。
-                InstallHistoryStore.recordFailure(appName: installedAppName,
-                                                  version: signedAppVersion() ?? downloadedVersion,
-                                                  identity: historyIdentityOverride ?? normalizedAppleID,
-                                                  reason: msg,
-                                                  bundleID: failureRecordBundleID(ipaURL: ipaURL))
+                InstallActivity.shared.runEnded(outcome)
+                if tunnelAcquired { releaseTunnel() }
+                stopLinkKeepalive()
+                stopBackgroundWork()
+                // C20：签好的包解在 tmp/<名>_<uuid>_extracted，收尾删掉它再置 nil；
+                // 删失败静默（helper 内 try?）；目录名带唯一 UUID，下次签同名也不会复用它。
+                if let signed = signedAppPath { Self.discardSignedBundle(at: signed) }
+                signedAppPath = nil
+                // B2：收尾注销配对窗口期的源路径登记（与起跑登记配对）。
+                installingSourcePath = nil
+                isRunning = false
+                isCancelling = false
+                pairingPIN = nil
             }
-            InstallActivity.shared.runEnded(outcome)
-            if tunnelAcquired { releaseTunnel() }
-            stopBackgroundWork()
-            // C20：签好的包解在 tmp/<名>_<uuid>_extracted，收尾删掉它再置 nil；
-            // 删失败静默（helper 内 try?）；目录名带唯一 UUID，下次签同名也不会复用它。
-            if let signed = signedAppPath { Self.discardSignedBundle(at: signed) }
-            signedAppPath = nil
-            // B2：收尾注销配对窗口期的源路径登记（与起跑登记配对）。
-            installingSourcePath = nil
-            isRunning = false
-            isCancelling = false
-            pairingPIN = nil
         }
     }
 
@@ -6671,6 +6673,7 @@ final class Engine {
                 // the caller has already abandoned.
                 guard !Task.isCancelled else { return }
                 deviceQueue.async {
+                    guard box.hasWaiter else { return }
                     do { box.resume(returning: try work()) }
                     catch { box.resume(throwing: error) }
                 }
@@ -6690,6 +6693,7 @@ final class Engine {
                 // the caller has already abandoned.
                 guard !Task.isCancelled else { return }
                 signQueue.async {
+                    guard box.hasWaiter else { return }
                     do { box.resume(returning: try work()) }
                     catch { box.resume(throwing: error) }
                 }
@@ -6733,6 +6737,12 @@ final class CZFContinuationBox<T>: @unchecked Sendable {
         if pending == nil { self.continuation = continuation }
         lock.unlock()
         if let pending { continuation.resume(with: pending) }
+    }
+
+    var hasWaiter: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return continuation != nil
     }
 
     func resume(returning value: T) { resume(with: .success(value)) }

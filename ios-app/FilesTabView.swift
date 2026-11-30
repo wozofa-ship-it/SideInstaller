@@ -170,7 +170,8 @@ struct FilesTabView: View {
     /// 写回前核对，旧扫描直接丢弃；delete 成功路也 +1，使在途的
     /// 旧扫描失效，已删文件不再被它的写回带回列表。
     @State private var filesRefreshGeneration = 0
-    @State private var filesScanTask: Task<[LocalFileItem], Never>?
+    @State private var filesScanTask: Task<(files: [LocalFileItem], space: Int64?, records: [SignedIPARecord]), Never>?
+    @State private var availableSpace: Int64?
     @State private var showImporter = false
     @State private var importError: String?
     // 多选 / 重命名 / 压缩解压
@@ -304,7 +305,7 @@ struct FilesTabView: View {
     /// 未签名各一台，懒建）。
     @State private var librarySignedIconBatcher: BatchWriteback<String, UIImage>?
     @State private var libraryUnsignedIconBatcher: BatchWriteback<String, UIImage>?
-    @State private var signedRecords = SignedIPAStore.load()
+    @State private var signedRecords: [SignedIPARecord] = []
     @State private var selectingSigned = false
     @State private var selectedSignedIDs: Set<String> = []
     @State private var recordPendingDelete: SignedIPARecord?
@@ -866,18 +867,9 @@ struct FilesTabView: View {
         (currentDir as NSString).lastPathComponent
     }
 
-    /// 文件页已签名 IPA 安装：只走轻松签式本地安装（v63 起），
-    /// 不碰 Engine/共享「安装」页；记录找得到就用记录里的
-    /// 包名/Bundle ID/版本，找不到（手动拷进已签名目录的）就
-    /// 现解析 Info.plist（只读 central directory + 单条目，不整
-    /// 包解压，主线程也快）——解析不到 Bundle ID 就明说装不了，
-    /// 不静默失败、不拿空 Bundle ID 去拼清单。
     private func installSignedFile(_ item: LocalFileItem) {
-        if let record = SignedIPAStore.load().first(where: { SignedIPAStore.url(for: $0) == item.url }) {
-            startEnterpriseInstall(ipaURL: item.url, record: record)
-            return
-        }
-        startEnterpriseInstall(ipaURL: item.url, record: nil)
+        let record = signedRecords.first { SignedIPAStore.url(for: $0) == item.url }
+        startEnterpriseInstall(ipaURL: item.url, record: record)
     }
 
     /// F-1 (0.9.160): unsigned IPA → Apple ID install, the Downloads
@@ -933,7 +925,7 @@ struct FilesTabView: View {
         fileInstallURL = ipaURL
         fileInstallErrorText = nil
         let appName = record?.appName
-            ?? IPALibrary.appInfo(at: ipaURL)?.name
+            ?? fileIPAInfo[ipaURL.path]?.name
             ?? ipaURL.deletingPathExtension().lastPathComponent
         // 别的 tab 的安装在跑时不新起（Engine 单管线）：只显错误
         // 文本，不进 runInstallSignedIPA、不记失败。
@@ -1092,43 +1084,36 @@ struct FilesTabView: View {
     private var fileInstallStatus: some View {
         VStack(alignment: .leading, spacing: 8) {
             if fileInstallInFlight {
-                HStack(spacing: 8) {
-                    if engine.installProgress > 0 {
-                        Text(L("配对安装进行中（%d%%）", Int(engine.installProgress * 100)))
-                            .font(.footnote)
-                            .foregroundStyle(Theme.muted)
-                    } else {
-                        Text(L("配对安装进行中"))
-                            .font(.footnote)
-                            .foregroundStyle(Theme.muted)
-                    }
-                    Spacer()
-                    Button(L("取消安装")) { CZFHaptics.impact(.light); engine.cancelOneClick() }
-                    .font(.footnote)
-                }
+                FileInstallProgressRow()
             } else if let error = fileInstallErrorText {
-                HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(error)
                         .font(.footnote)
                         .foregroundStyle(Theme.negative)
-                    Spacer()
-                    if let record = fileInstallRecord {
-                        Button(L("重试安装")) {
-                            CZFHaptics.impact(.light)
-                            let url = SignedIPAStore.url(for: record)
-                            if FileManager.default.fileExists(atPath: url.path) {
-                                startEnterpriseInstall(ipaURL: url, record: record)
-                            } else {
-                                // C33 遗留：文件已被外部删掉，重试无意义，清掉凭证并留错。
-                                fileInstallRecord = nil
-                                fileInstallErrorText = L("File not found")
+                    HStack(spacing: 16) {
+                        Button(L("查看日志")) {
+                            NotificationCenter.default.post(name: Engine.revealLog, object: nil)
+                        }
+                        if let record = fileInstallRecord {
+                            Button(L("重试安装")) {
+                                CZFHaptics.impact(.light)
+                                let url = SignedIPAStore.url(for: record)
+                                if FileManager.default.fileExists(atPath: url.path) {
+                                    startEnterpriseInstall(ipaURL: url, record: record)
+                                } else {
+                                    // C33 遗留：文件已被外部删掉，重试无意义，清掉凭证并留错。
+                                    fileInstallRecord = nil
+                                    fileInstallErrorText = L("File not found")
+                                }
+                            }
+                        } else if let url = fileInstallURL {
+                            Button(L("重试安装")) {
+                                CZFHaptics.impact(.light)
+                                startEnterpriseInstall(ipaURL: url, record: nil)
                             }
                         }
-                            .font(.footnote)
-                    } else if let url = fileInstallURL {
-                        Button(L("重试安装")) { CZFHaptics.impact(.light); startEnterpriseInstall(ipaURL: url, record: nil) }
-                            .font(.footnote)
                     }
+                    .font(.footnote)
                 }
             }
         }
@@ -1583,9 +1568,14 @@ struct FilesTabView: View {
     private var libraryBranchContent: some View {
         libraryContentView
             .task {
-                signedRecords = SignedIPAStore.load()
-                let changed = await Task.detached { SignedIPAStore.fillMissingCertInfo() }.value
-                if changed { signedRecords = SignedIPAStore.load() }
+                let initialRecords = await Task.detached(priority: .utility) { SignedIPAStore.load() }.value
+                guard !Task.isCancelled else { return }
+                signedRecords = initialRecords
+                let updatedRecords = await Task.detached(priority: .utility) {
+                    SignedIPAStore.fillMissingCertInfo() ? SignedIPAStore.load() : nil
+                }.value
+                guard !Task.isCancelled else { return }
+                if let updatedRecords { signedRecords = updatedRecords }
                 refreshUnsignedIPAs()
                 logEntries = CertSignLogStore.load()
                 checkRevocation()
@@ -1616,7 +1606,7 @@ struct FilesTabView: View {
         } else if let error = lanServer.lastError {
             Text(error).font(.footnote).foregroundStyle(Theme.negative)
         }
-        if let free = Self.freeSpaceBytes {
+        if let free = availableSpace {
             Text(L("Free space: %@", ByteCountFormatter.string(fromByteCount: free, countStyle: .file)))
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
@@ -2311,13 +2301,19 @@ struct FilesTabView: View {
         filesRefreshGeneration += 1
         let generation = filesRefreshGeneration
         filesScanTask?.cancel()
-        let scan = Task.detached(priority: .utility) { AppFileLibrary.scan() }
+        let scan = Task.detached(priority: .utility) {
+            let items = AppFileLibrary.scan()
+            guard !Task.isCancelled else { return (files: items, space: nil as Int64?, records: [SignedIPARecord]()) }
+            return (files: items, space: Self.freeSpaceBytes, records: SignedIPAStore.load())
+        }
         filesScanTask = scan
         Task { @MainActor in
-            let items = await scan.value
+            let result = await scan.value
             guard !scan.isCancelled, generation == self.filesRefreshGeneration else { return }
             filesScanTask = nil
-            files = items
+            files = result.files
+            availableSpace = result.space
+            signedRecords = result.records
             if resetDir { resetCurrentDirIfNeeded() }
         }
     }
@@ -4620,5 +4616,32 @@ private struct FileDetailSheet: View {
                     Button(L("Copy")) { UIPasteboard.general.string = value }
                 }
         }
+    }
+}
+
+private struct FileInstallProgressRow: View {
+    @Environment(Engine.self) private var engine
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(status)
+                .foregroundStyle(Theme.muted)
+            Spacer()
+            Button(L("取消安装")) {
+                CZFHaptics.impact(.light)
+                engine.cancelOneClick()
+            }
+        }
+        .font(.footnote)
+    }
+
+    private var status: String {
+        if engine.waitingForTunnel { return L("正在等隧道接通…") }
+        if engine.waitingForPairingPort { return L("Waiting for the device pairing port…") }
+        if engine.installProgress > 0 {
+            return L("配对安装进行中（%d%%）", Int(engine.installProgress * 100))
+        }
+        return L("配对安装进行中")
     }
 }

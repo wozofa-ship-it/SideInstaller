@@ -44,9 +44,11 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          targets: aarch64-apple-ios
 
       - name: Build Rust FFI
+        env:
+          SIMULATOR: "0"
         run: |
           chmod +x build-rust.sh
           ./build-rust.sh
