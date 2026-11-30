@@ -69,6 +69,7 @@ enum AppFileLibrary {
             options: [.skipsHiddenFiles]) else { return [] }
         var items: [LocalFileItem] = []
         for case let url as URL in enumerator {
+            if Task.isCancelled { return [] }
             let values = try? url.resourceValues(
                 forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
             let isDirectory = values?.isDirectory == true
@@ -168,6 +169,7 @@ struct FilesTabView: View {
     /// 写回前核对，旧扫描直接丢弃；delete 成功路也 +1，使在途的
     /// 旧扫描失效，已删文件不再被它的写回带回列表。
     @State private var filesRefreshGeneration = 0
+    @State private var filesScanTask: Task<[LocalFileItem], Never>?
     @State private var showImporter = false
     @State private var importError: String?
     // 多选 / 重命名 / 压缩解压
@@ -2288,13 +2290,15 @@ struct FilesTabView: View {
     private func refreshFiles(resetDir: Bool = false) {
         filesRefreshGeneration += 1
         let generation = filesRefreshGeneration
-        Task.detached {
-            let items = AppFileLibrary.scan()
-            await MainActor.run {
-                guard generation == self.filesRefreshGeneration else { return }
-                files = items
-                if resetDir { resetCurrentDirIfNeeded() }
-            }
+        filesScanTask?.cancel()
+        let scan = Task.detached(priority: .utility) { AppFileLibrary.scan() }
+        filesScanTask = scan
+        Task { @MainActor in
+            let items = await scan.value
+            guard !scan.isCancelled, generation == self.filesRefreshGeneration else { return }
+            filesScanTask = nil
+            files = items
+            if resetDir { resetCurrentDirIfNeeded() }
         }
     }
 
