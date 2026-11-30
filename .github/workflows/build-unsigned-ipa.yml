@@ -11,12 +11,32 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      XCODE_VERSION: "27.1"
     permissions:
       contents: write   # publish the release below
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Select Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=""
+          for candidate in "/Applications/Xcode_${XCODE_VERSION}.app" /Applications/Xcode_"${XCODE_VERSION}"_*.app; do
+            if [[ -d "$candidate" ]]; then app="$candidate"; break; fi
+          done
+          if [[ -z "$app" ]]; then
+            app="$(xcode-select -p)"
+            app="${app%/Contents/Developer}"
+            echo "::warning::Xcode $XCODE_VERSION isn't on this runner; building with $app"
+            ls -d /Applications/Xcode*.app
+          fi
+          echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -30,8 +50,6 @@ jobs:
         run: |
           chmod +x build-rust.sh
           ./build-rust.sh
-        env:
-          DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
 
       - name: Generate Xcode project
         run: xcodegen generate
