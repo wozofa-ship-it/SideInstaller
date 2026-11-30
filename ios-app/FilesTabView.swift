@@ -1142,7 +1142,7 @@ struct FilesTabView: View {
                                            uniquingKeysWith: { first, _ in first })
         NavigationStack {
             ScrollView {
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     // 0.9.187：五 tab 全部用 BrandHeader（应用/源页已有）。
                     StatusDot(text: fileCountText(count: files.count, totalSize: partition.totalSize),
                               color: files.isEmpty ? Theme.muted : Theme.positive)
@@ -1171,6 +1171,7 @@ struct FilesTabView: View {
                 // as soon as the scan lands.
                 refreshFiles()
             }
+            .navigationTitle(L("文件列表"))
             .navigationBarTitleDisplayMode(.inline)
             // UI-2(b)：失败统一走顶部 alert——opMessage 一变、且本次是失败
             // （opFailed == true），就把文案写到 opErrorMessage 里；
@@ -1181,10 +1182,11 @@ struct FilesTabView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text(L("文件列表"))
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { showImporter = true } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel(L("导入文件"))
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     fileMenu
