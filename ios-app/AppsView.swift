@@ -1476,19 +1476,21 @@ struct AppsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: 10) {
                 header.cascadeItem(0)
-                refreshAllButton
-                refreshNote
-                loadButton
-                refreshRunCard
                 searchBar
+                HStack(alignment: .top, spacing: 10) {
+                    refreshAllButton
+                    loadButton
+                }
+                refreshRunCard
+                refreshNote
                 // Errors show as a popup, which `RootView` lays over the app.
                 appList
                 deactivatedSection
                 unmatchedSection
             }
-            .padding(20)
+            .padding(16)
             .animation(.smooth(duration: 0.35), value: manager.entries)
             .animation(.smooth(duration: 0.3), value: manager.isWorking)
             .animation(.smooth(duration: 0.35), value: manager.jobs)
