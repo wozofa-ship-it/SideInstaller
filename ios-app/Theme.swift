@@ -127,8 +127,8 @@ enum Theme {
     /// black text, while the rest of the page was light).
     static let card = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 13 / 255, green: 21 / 255, blue: 36 / 255, alpha: 1)
-            : UIColor.secondarySystemBackground
+            ? UIColor.secondarySystemGroupedBackground
+            : UIColor.secondarySystemGroupedBackground
     })
     /// One step above a card: popups, which float over the dimmed app.
     /// Dark keeps the night navy; light is the system background, so
@@ -237,7 +237,7 @@ enum Theme {
     /// Corner radius of a control: a field, a button, a row.
     static let controlRadius: CGFloat = 12
     /// Corner radius of a card.
-    static let cardRadius: CGFloat = 20
+    static let cardRadius: CGFloat = 14
     /// Corner radius of a popup.
     static let popupRadius: CGFloat = 20
     /// Corner radius of a small chip or badge.
@@ -339,70 +339,9 @@ enum Backdrop {
 /// a phone's screen. Still: nothing in it moves.
 
 struct AppBackground: View {
-    // 浅色下也得可读：以前底恒黑，浅色时 .primary 是黑色，黑字压黑底
-    // （关于页截图就是这样）。底色跟随浅/深色，浅色用系统底色 + 淡蓝晕，
-    // 深色保持原来的黑底蓝晕；工具页的深浅过渡在浅色下只压 1/4，避免压灰。
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        // A-3（SIDE-32）：10Hz 就够——动画只是缓慢摇摆，不必逐帧重算
-        // MeshGradient + blur；点仍由时钟推导，运动连续不跳变。
-        TimelineView(.animation(minimumInterval: 0.1, paused: false)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            let light = colorScheme == .light
-            ZStack {
-                light ? Color(.systemBackground) : Color.black
-                mesh(at: t)
-                    .blur(radius: 24)
-                    // Low enough to read as a deep tint rather than a light.
-                    .opacity(light ? 0.12 : 0.2)
-                // Off the same clock as the mesh, so every page's copy of this
-                // backdrop is at the identical point of the transition.
-                Color.black.opacity(Backdrop.wash(at: t) * (light ? 0.25 : 1))
-            }
+        Color(uiColor: .systemGroupedBackground)
             .ignoresSafeArea()
-    }
-}
-
-    /// The blue layer: the swaying mesh, or on iOS 17 (no `MeshGradient`) a
-    /// radial bloom that follows the mesh's centre point.
-    @ViewBuilder
-    private func mesh(at t: TimeInterval) -> some View {
-        let points = meshPoints(at: t)
-        if #available(iOS 18.0, *) {
-            MeshGradient(width: 3, height: 3, points: points, colors: meshColors)
-        } else {
-            let centre = points[4]
-            RadialGradient(colors: [Theme.accent2, Theme.accent, Theme.glow],
-                           center: UnitPoint(x: CGFloat(centre.x), y: CGFloat(centre.y)),
-                           startRadius: 0, endRadius: 600)
-        }
-    }
-
-    /// Deep-navy corners with brighter blue blooms through the middle.
-    private let meshColors: [Color] = [
-        Theme.glow,    Theme.accent,   Theme.glow,
-        Theme.accent2, Theme.accent,   Theme.accent2,
-        Theme.glow,    Theme.accent2,  Theme.glow,
-    ]
-
-    /// A 3×3 grid of control points: corners pinned so the gradient fills the
-    /// screen, the rest swaying on out-of-phase sine waves.
-    private func meshPoints(at t: TimeInterval) -> [SIMD2<Float>] {
-        func osc(_ base: Double, _ amp: Double, _ speed: Double, _ phase: Double) -> Float {
-            Float(base + amp * sin(t * speed + phase))
-        }
-        return [
-            SIMD2<Float>(0, 0),
-            SIMD2<Float>(osc(0.5, 0.18, 0.625, 0.0), 0),
-            SIMD2<Float>(1, 0),
-            SIMD2<Float>(0, osc(0.5, 0.18, 0.55, 1.0)),
-            SIMD2<Float>(osc(0.5, 0.12, 0.75, 2.0), osc(0.5, 0.12, 0.675, 3.0)),
-            SIMD2<Float>(1, osc(0.5, 0.18, 0.60, 4.0)),
-            SIMD2<Float>(0, 1),
-            SIMD2<Float>(osc(0.5, 0.18, 0.65, 5.0), 1),
-            SIMD2<Float>(1, 1),
-        ]
     }
 }
 
@@ -411,7 +350,7 @@ struct AppBackground: View {
 /// The container every section sits in.
 struct PanelCard<Content: View>: View {
     /// Inner padding: 20 by default; tight list rows use 16.
-    var padding: CGFloat = 20
+    var padding: CGFloat = 16
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -502,8 +441,7 @@ private struct CardSurface<S: InsettableShape>: ViewModifier {
         // to the trait collection, so it doesn't repeat the fixed-navy-under-
         // black-text bug the opaque fill was guarding against (2026-11-22).
         content
-            .background(shape.fill(.ultraThinMaterial).opacity(shown ? 1 : 0))
-            .overlay(shape.strokeBorder(Theme.hairline.opacity(shown ? 1 : 0), lineWidth: 1))
+            .background(shape.fill(Theme.card).opacity(shown ? 1 : 0))
     }
 }
 
@@ -1208,8 +1146,8 @@ struct BrandHeader<Accessory: View>: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     /// True in a short window, where the header takes one row.
-    private var isRow: Bool { verticalSizeClass == .compact }
-    private var glyphSide: CGFloat { isRow ? 48 : 72 }
+    private var isRow: Bool { true }
+    private var glyphSide: CGFloat { 44 }
     private var alignment: HorizontalAlignment { isRow ? .leading : .center }
 
     var body: some View {
@@ -1236,8 +1174,8 @@ struct BrandHeader<Accessory: View>: View {
                 accessory()
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 4)
     }
 
     /// The icon art's corner radius, at any size.
@@ -1421,21 +1359,9 @@ extension AnyTransition {
 /// disturbing the ones shown.
 private struct CascadeItem: ViewModifier {
     let index: Int
-    @State private var shown = false
-
-    /// 50 ms apart, and nothing past the sixth waits longer than the sixth.
-    private var delay: Double { Double(min(index, 5)) * 0.05 }
 
     func body(content: Content) -> some View {
         content
-            .opacity(shown ? 1 : 0)
-            .offset(y: shown ? 0 : 8)
-            .onAppear {
-                withAnimation(.smooth(duration: 0.4).delay(delay)) {
-                    shown = true
-                }
-            }
-            .onDisappear { shown = false }
     }
 }
 
@@ -1475,8 +1401,7 @@ enum AppAppearance: String, CaseIterable {
 extension View {
     func blueTopBar() -> some View {
         self
-            .toolbarBackground(Theme.topBarFill, for: .navigationBar)
+            .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
     }
 }
