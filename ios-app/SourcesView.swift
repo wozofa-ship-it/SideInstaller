@@ -2462,6 +2462,8 @@ struct AppSourcesView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(AppBackground())
+        .navigationTitle(L("Sources"))
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await manager.refresh()
             // F-D (0.9.156): the badge follows a manual refresh too.
@@ -2551,7 +2553,8 @@ struct AppSourcesView: View {
     // MARK: Header
 
     private func header(updates: Int) -> some View {
-        BrandHeader(icon: "square.stack.3d.down.right", image: "SourcesLogo", title: L("Sources")) {
+        HStack {
+            Spacer(minLength: 0)
             if updates > 0 {
                 StatusDot(text: updates == 1 ? L("%d update", updates) : L("%d updates", updates),
                           color: Theme.warning)
