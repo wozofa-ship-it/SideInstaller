@@ -44,14 +44,11 @@ let koreanStrings: [String: String] = [
     "Signing method":
         "서명 방식",
     "Sources": "소스",
-    "AppStore": "AppStore",
     "企业证书":
         "기업 인증서",
     "用 Apple ID 安装":
         "Apple ID로 설치",
-    "软件源": "소프트웨어 소스",
     "文件列表": "파일 목록",
-    "筛选": "필터",
     "正在刷新数据中…": "데이터를 새로 고치는 중…",
     "最后更新：%@": "마지막 업데이트: %@",
     "应用文件夹库": "앱 폴더 라이브러리",
@@ -1432,7 +1429,6 @@ let koreanStrings: [String: String] = [
     "Archive": "보관 파일",
     "%@ (extracted)": "%@ (압축 해제됨)",
     "Source is too large": "소스가 너무 큽니다",
-    "Folders can't be deleted": "폴더는 삭제할 수 없습니다",
     // SIDE-36 (0.9.125): new keys.
     "Couldn't read this source": "이 소스를 읽지 못했습니다",
     "Listing certificates failed: %@": "인증서 목록을 가져오지 못했습니다: %@",

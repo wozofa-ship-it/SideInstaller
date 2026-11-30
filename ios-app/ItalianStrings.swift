@@ -41,14 +41,11 @@ let italianStrings: [String: String] = [
     "Signing method":
         "Metodo di firma",
     "Sources": "Sorgenti",
-    "AppStore": "AppStore",
     "企业证书":
         "Certificato aziendale",
     "用 Apple ID 安装":
         "Installa con il tuo ID Apple",
-    "软件源": "Sorgenti software",
     "文件列表": "Elenco file",
-    "筛选": "Filtra",
     "正在刷新数据中…": "Aggiornamento dei dati…",
     "最后更新：%@": "Ultimo aggiornamento: %@",
     "应用文件夹库": "Libreria app",
@@ -1463,7 +1460,6 @@ let italianStrings: [String: String] = [
     "Archive": "Archivio",
     "%@ (extracted)": "%@ (estratto)",
     "Source is too large": "La sorgente è troppo grande",
-    "Folders can't be deleted": "Le cartelle non possono essere eliminate",
     // SIDE-36 (0.9.125): new keys.
     "Couldn't read this source": "Impossibile leggere questa origine",
     "Listing certificates failed: %@": "Elenco dei certificati non riuscito: %@",

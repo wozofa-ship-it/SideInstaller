@@ -43,14 +43,11 @@ let chineseStrings: [String: String] = [
     "Signing method":
         "签名方式",
     "Sources": "源",
-    "AppStore": "AppStore",
     "企业证书":
         "企业证书",
     "用 Apple ID 安装":
         "用 Apple ID 安装",
-    "软件源": "软件源",
     "文件列表": "文件列表",
-    "筛选": "筛选",
     "正在刷新数据中…": "正在刷新数据中…",
     "最后更新：%@": "最后更新：%@",
     "应用文件夹库": "应用文件夹库",
@@ -1444,7 +1441,6 @@ let chineseStrings: [String: String] = [
     "Archive": "压缩包",
     "%@ (extracted)": "%@（已解压）",
     "Source is too large": "源文件过大",
-    "Folders can't be deleted": "文件夹不能删除",
     // SIDE-36 (0.9.125): new keys.
     "Couldn't read this source": "无法读取这个源",
     "Listing certificates failed: %@": "列出证书失败：%@",

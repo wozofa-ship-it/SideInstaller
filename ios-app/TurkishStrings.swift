@@ -43,14 +43,11 @@ let turkishStrings: [String: String] = [
     "Signing method":
         "İmzalama yöntemi",
     "Sources": "Kaynaklar",
-    "AppStore": "AppStore",
     "企业证书":
         "Kurumsal sertifika",
     "用 Apple ID 安装":
         "Apple ID ile yükle",
-    "软件源": "Yazılım kaynakları",
     "文件列表": "Dosya listesi",
-    "筛选": "Filtrele",
     "正在刷新数据中…": "Veriler yenileniyor…",
     "最后更新：%@": "Son güncelleme: %@",
     "应用文件夹库": "Uygulama klasörü arşivi",
@@ -1381,7 +1378,6 @@ let turkishStrings: [String: String] = [
     "Archive": "Arşiv",
     "%@ (extracted)": "%@ (çıkarıldı)",
     "Source is too large": "Kaynak çok büyük",
-    "Folders can't be deleted": "Klasörler silinemez",
     // SIDE-36 (0.9.125): new keys.
     "Couldn't read this source": "Bu kaynak okunamadı",
     "Listing certificates failed: %@": "Sertifikalar listelenemedi: %@",

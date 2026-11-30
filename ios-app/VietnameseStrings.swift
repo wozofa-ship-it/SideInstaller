@@ -43,14 +43,11 @@ let vietnameseStrings: [String: String] = [
     "Signing method":
         "Phương thức ký",
     "Sources": "Nguồn",
-    "AppStore": "AppStore",
     "企业证书":
         "Chứng chỉ doanh nghiệp",
     "用 Apple ID 安装":
         "Cài đặt bằng ID Apple",
-    "软件源": "Nguồn phần mềm",
     "文件列表": "Danh sách tệp",
-    "筛选": "Lọc",
     "正在刷新数据中…": "Đang làm mới dữ liệu…",
     "最后更新：%@": "Cập nhật lần cuối: %@",
     "应用文件夹库": "Thư viện thư mục ứng dụng",
@@ -1461,7 +1458,6 @@ let vietnameseStrings: [String: String] = [
     "Archive": "Tệp lưu trữ",
     "%@ (extracted)": "%@ (đã giải nén)",
     "Source is too large": "Nguồn quá lớn",
-    "Folders can't be deleted": "Không thể xóa thư mục",
     // SIDE-36 (0.9.125): new keys.
     "Couldn't read this source": "Không đọc được nguồn này",
     "Listing certificates failed: %@": "Liệt kê chứng chỉ thất bại: %@",

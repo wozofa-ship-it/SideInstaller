@@ -1123,17 +1123,14 @@ struct FilesTabView: View {
     }
 
     var body: some View {
-        // A-38-A5：每 body 求值一次建成——文件分区（单遍遍历）与续签源
-        // 字典（路径/包名各一），传进各行构建函数；行内不再各做一次
-        // filter/first(where:)。全是每求值现算的纯派生，不缓存
+        // A-38-A5：文件分区（单遍遍历）与续签源字典（路径/包名各一）
+        // 在 fileScreen 里每求值现算、传进各行构建函数；行内不再各做
+        // 一次 filter/first(where:)。全是纯派生，不缓存
         // （@State 新增 0）。
         NavigationStack {
             Group {
                 if fileView == .files {
-                    fileScreen.searchable(
-                        text: $fileSearchText,
-                        placement: .navigationBarDrawer(displayMode: .automatic),
-                        prompt: L("搜索文件名 / App 名 / Bundle ID"))
+                    searchableFileScreen
                 } else {
                     fileScreen
                 }
@@ -1321,7 +1318,7 @@ struct FilesTabView: View {
             MachOView(url: item.url, fileName: item.name)
         }
         .sheet(item: $detailItem) { item in
-            detailSheetContent(item: item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
+            detailSheetContent(item: item)
         }
         .sheet(item: $moveItem) { item in
             moveSheetContent(item: item)
@@ -1345,6 +1342,15 @@ struct FilesTabView: View {
                 allowsMultipleSelection: true
             ) { urls in importFiles(urls) }
         }
+    }
+
+    /// tip 修复：.searchable 直接挂在 fileScreen（opaque some View）上时，
+    /// body 整段表达式类型推断超时；拆成独立属性分开推断。
+    private var searchableFileScreen: some View {
+        fileScreen.searchable(
+            text: $fileSearchText,
+            placement: .navigationBarDrawer(displayMode: .automatic),
+            prompt: L("搜索文件名 / App 名 / Bundle ID"))
     }
 
     private var fileScreen: some View {
@@ -1613,10 +1619,15 @@ struct FilesTabView: View {
     }
 
     /// A-38-A5：body 拆分——IPA 详情 sheet 内容。原 sheet 闭包本体一字
-    /// 不动，只把续签名换成 body-local 的字典查表。
-    private func detailSheetContent(item: LocalFileItem,
-                                    renewalByPath: [String: RenewalSourceEntry],
-                                    renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
+    /// 不动，只把续签名换成字典查表。
+    private func detailSheetContent(item: LocalFileItem) -> some View {
+        // tip 修复：续签源字典原由 body 传入，3140f85 把字典移进
+        // fileScreen 后 body 里已无此名；这里自己从 renewalSources
+        // 现算（与 fileScreen 同款纯派生）。
+        let renewalByPath = Dictionary(renewalSources.map { ($0.ipaPath, $0) },
+                                       uniquingKeysWith: { first, _ in first })
+        let renewalByBundleID = Dictionary(renewalSources.map { ($0.bundleID, $0) },
+                                           uniquingKeysWith: { first, _ in first })
         FileDetailSheet(item: item, ipaInfo: fileIPAInfo[item.url.path], renewalAppName: renewalSource(for: item, byPath: renewalByPath, byBundleID: renewalByBundleID)?.appName, expiresAt: signedRecords.first(where: { SignedIPAStore.url(for: $0) == item.url })?.expiresAt, onDelete: {
             detailItem = nil
             // B-1（fileActionButtons 同例）：sheet 正在收起，确认弹窗

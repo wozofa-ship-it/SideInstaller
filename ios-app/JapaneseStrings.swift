@@ -43,14 +43,11 @@ let japaneseStrings: [String: String] = [
     "Signing method":
         "署名方法",
     "Sources": "ソース",
-    "AppStore": "AppStore",
     "企业证书":
         "企業証明書",
     "用 Apple ID 安装":
         "Apple ID でインストール",
-    "软件源": "ソフトウェアソース",
     "文件列表": "ファイル一覧",
-    "筛选": "絞り込む",
     "正在刷新数据中…": "データを更新中…",
     "最后更新：%@": "最終更新：%@",
     "应用文件夹库": "アプリフォルダライブラリ",
@@ -1432,7 +1429,6 @@ let japaneseStrings: [String: String] = [
     "Archive": "アーカイブ",
     "%@ (extracted)": "%@（展開済み）",
     "Source is too large": "ソースが大きすぎます",
-    "Folders can't be deleted": "フォルダは削除できません",
     // SIDE-36 (0.9.125): new keys.
     "Couldn't read this source": "このソースを読み取れませんでした",
     "Listing certificates failed: %@": "証明書の一覧の取得に失敗しました：%@",
