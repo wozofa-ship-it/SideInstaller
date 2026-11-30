@@ -33,11 +33,13 @@ struct CertsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: 10) {
                 header.cascadeItem(0)
                 expiryBanner
-                loadButton.cascadeItem(1)
-                exportButton.cascadeItem(2)
+                HStack(alignment: .top, spacing: 10) {
+                    loadButton
+                    exportButton
+                }
                 if manager.canUseSideStoreCertificate {
                     sideStoreCard.cascadeItem(3)
                 }
@@ -45,7 +47,7 @@ struct CertsView: View {
                 // Errors show as a popup, which `RootView` lays over the app.
                 certList
             }
-            .padding(20)
+            .padding(16)
             .animation(.smooth(duration: 0.35), value: manager.certs)
             .animation(.smooth(duration: 0.3), value: manager.isWorking)
             .animation(.smooth(duration: 0.35), value: manager.teamSummary)
