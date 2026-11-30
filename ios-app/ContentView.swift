@@ -101,12 +101,15 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 10) {
                     header.cascadeItem(0)
                     if updateChecker.showBanner {
                         updateBanner.transition(.cardAppear)
                     }
                     appCard.cascadeItem(1)
+                    installSurface
+                        .cascadeItem(cascade(3))
+                        .zIndex(1)
                     // Below iOS 27 a pairing file must be imported, so show the
                     // import card.
                     if showsPairingCard {
@@ -130,9 +133,6 @@ struct ContentView: View {
                     // The Install button, which grows into the run's progress.
                     // Drawn over what follows, so the button below tucks in
                     // under it.
-                    installSurface
-                        .cascadeItem(cascade(3))
-                        .zIndex(1)
                     // The progress outlives its run, so the button comes back
                     // under it. The cascade handles its entrance (including
                     // on a tab switch), so the transition only covers removal.
@@ -161,7 +161,7 @@ struct ContentView: View {
                     // `InstallPopup`, which `RootView` lays over the app.
                     footer.cascadeItem(cascade(6))
                 }
-                .padding(20)
+                .padding(16)
                 // One modifier per piece of state, so only its own card animates.
                 .animation(.smooth(duration: 0.35), value: updateChecker.showBanner)
                 .animation(.smooth(duration: 0.35), value: engine.vpnConnected)
