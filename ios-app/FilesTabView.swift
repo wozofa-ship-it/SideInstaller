@@ -1142,19 +1142,20 @@ struct FilesTabView: View {
                                            uniquingKeysWith: { first, _ in first })
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 10) {
                     // 0.9.187：五 tab 全部用 BrandHeader（应用/源页已有）。
-                    BrandHeader(icon: "folder.fill", title: L("文件列表")) {
-                        StatusDot(text: fileCountText(count: files.count, totalSize: partition.totalSize),
-                                  color: files.isEmpty ? Theme.muted : Theme.positive)
-                    }
+                    StatusDot(text: fileCountText(count: files.count, totalSize: partition.totalSize),
+                              color: files.isEmpty ? Theme.muted : Theme.positive)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     .cascadeItem(0)
                     // U-UI：文件页顶部分段——文件列表 / 应用文件夹库（证书页搬来的库）。
                     Picker("", selection: $fileView) {
                         Text(L("File")).tag(FileViewTab.files)
                         Text(L("应用文件夹库")).tag(FileViewTab.library)
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
+                    .tint(Theme.accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .cascadeItem(0)
                     if fileView == .files {
                         filesBranchContent(partition: partition,
@@ -1167,7 +1168,8 @@ struct FilesTabView: View {
                     // 安装状态平时不显示，安装进行中/失败时才出现。
                     bodyFooter(partition: partition)
                 }
-                .padding([.horizontal, .top], 20)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
                 .padding(.bottom, 20)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -1191,7 +1193,7 @@ struct FilesTabView: View {
                 ToolbarItem(placement: .principal) {
                     Text(L("文件列表"))
                         .font(.headline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     fileMenu
@@ -1409,7 +1411,9 @@ struct FilesTabView: View {
             Text(verbatim: "ZIP").tag(FileTypeFilter.zip)
             Text(L("Folder")).tag(FileTypeFilter.folder)
         }
-        .pickerStyle(.segmented)
+        .pickerStyle(.menu)
+        .tint(Theme.accent)
+        .frame(maxWidth: .infinity, alignment: .leading)
         fileSearchBar
             // B-1 (0.9.184): a Bundle ID search only matched rows the
             // list had already parsed — `matching` reads the ID from
@@ -1753,7 +1757,7 @@ struct FilesTabView: View {
         } label: {
             Image(systemName: "ellipsis.circle")
                 .font(.title3)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.accent)
         }
     }
 
@@ -2134,13 +2138,13 @@ struct FilesTabView: View {
             Image(systemName: "folder.fill")
                 .foregroundStyle(Theme.accent)
                 .font(.title3)
-                .frame(width: 60, height: 60)
+                .frame(width: 44, height: 44)
         } else if item.isIPA,
                   let uiImage = ThumbnailCache.image(for: item.id) {
             Image(uiImage: uiImage)
                 .resizable()
                 .scaledToFill()
-                .frame(width: 60, height: 60)
+                .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius))
         } else {
             // IPA 还没取到图、取图失败、非 IPA 文件：一律中性占位，
@@ -2148,7 +2152,7 @@ struct FilesTabView: View {
             Image(systemName: "doc")
                 .foregroundStyle(Theme.muted)
                 .font(.title3)
-                .frame(width: 60, height: 60)
+                .frame(width: 44, height: 44)
         }
     }
 
