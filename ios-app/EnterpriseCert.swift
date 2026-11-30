@@ -1385,6 +1385,15 @@ enum SignedIPAStore {
         save(loadRaw().filter { $0.pathKey != record.pathKey })
     }
 
+    static func forgetDeletedFolder(_ folder: URL) {
+        guard let relative = relativePath(of: folder) else { return }
+        storeLock.lock()
+        defer { storeLock.unlock() }
+        let records = loadRaw()
+        let remaining = records.filter { !$0.pathKey.hasPrefix(relative + "/") }
+        if remaining.count != records.count { save(remaining) }
+    }
+
     /// 批量删除：一次读清单、一次写回，不按条循环调 remove。
     /// B-1 (0.9.168)：按路径认记录——同名不同文件夹的各删各的。
     static func remove(_ records: [SignedIPARecord]) {

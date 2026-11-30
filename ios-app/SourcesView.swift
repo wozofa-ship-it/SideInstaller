@@ -70,16 +70,12 @@ struct SourcesView: View {
                 .padding(.horizontal, 20)
             sourceList
         }
+        .navigationTitle(L("Sources"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(L("AppStore"))
-                    .font(.headline)
-                    .foregroundStyle(.white)
-            }
             ToolbarItem(placement: .navigationBarLeading) {
                 Button { showAddAlert = true } label: {
-                    Image(systemName: "plus").foregroundStyle(.white)
+                    Image(systemName: "plus")
                 }
                 .accessibilityLabel(L("Add Source"))
             }
@@ -90,7 +86,7 @@ struct SourcesView: View {
                 Button {
                     Task { await store.fetchAll(force: true) }
                 } label: {
-                    Image(systemName: "arrow.clockwise").foregroundStyle(.white)
+                    Image(systemName: "arrow.clockwise")
                 }
                 .accessibilityLabel(L("Refresh"))
             }
@@ -110,7 +106,8 @@ struct SourcesView: View {
                 } label: {
                     // B-3 (0.9.180): the label names the current sort, like
                     // the file and apps pages — "筛选" never said which.
-                    Text(L("排序：%@", sourceSort.label)).foregroundStyle(.white)
+                    Label(L("排序：%@", sourceSort.label), systemImage: "arrow.up.arrow.down")
+                        .labelStyle(.iconOnly)
                 }
             }
         }
@@ -582,20 +579,9 @@ struct SourceAppsView: View {
         }
         }
         .blueTopBar()
+        .navigationTitle(source?.displayName ?? L("Sources"))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(L("AppStore"))
-                    .font(.headline)
-                    .foregroundStyle(.white)
-            }
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button { dismiss() } label: {
-                    Text("‹ " + L("软件源"))
-                        .foregroundStyle(.white)
-                }
-            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
                     ForEach(SourceSort.allCases, id: \.self) { option in
@@ -610,7 +596,8 @@ struct SourceAppsView: View {
                         }
                     }
                 } label: {
-                    Text(L("筛选")).foregroundStyle(.white)
+                    Label(L("排序：%@", appSort.label), systemImage: "arrow.up.arrow.down")
+                        .labelStyle(.iconOnly)
                 }
             }
         }

@@ -1,3 +1,4 @@
+import Darwin
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -234,6 +235,7 @@ struct FilesTabView: View {
     @State private var pendingMoveDestDir = ""
     /// 批量删除待确认（工具栏“删除所选”点后先弹确认，带数量）。
     @State private var pendingDeleteSelection = false
+    @State private var emptyFoldersToDelete: [LocalFileItem] = []
     /// F-1 (0.9.188)：清理重复待确认——(组数, 待删项, 真重复组数,
     /// 旧版本组数)，nil = 不弹；独立于 pendingDeleteSelection，不复用它的绑定。
     @State private var pendingDuplicateCleanup: (groups: Int, toDelete: [LocalFileItem], duplicateGroups: Int, oldVersionGroups: Int)?
@@ -1278,6 +1280,18 @@ struct FilesTabView: View {
                 Text(L("删除后无法恢复"))
             }
         }
+        .alert(L("删除所选 %d 个？", emptyFoldersToDelete.count), isPresented: Binding(
+            get: { !emptyFoldersToDelete.isEmpty },
+            set: { if !$0 { emptyFoldersToDelete = [] } }
+        )) {
+            Button(L("Delete"), role: .destructive) {
+                deleteItems(emptyFoldersToDelete, emptyOnly: true)
+                emptyFoldersToDelete = []
+            }
+            Button(L("Cancel"), role: .cancel) { emptyFoldersToDelete = [] }
+        } message: {
+            Text(L("删除后无法恢复"))
+        }
         // F-1 (0.9.188)：清理重复确认——独立 Bool state（不用
         // pendingDeleteSelection / opErrorMessage 的绑定），Side 惯例
         // .alert（不用 Live 的 confirmationDialog）。
@@ -1754,6 +1768,12 @@ struct FilesTabView: View {
                 refreshFiles(resetDir: true)
             } label: {
                 Label(L("Refresh"), systemImage: "arrow.clockwise")
+            }
+            if fileView == .files {
+                Button(role: .destructive) { confirmEmptyFolderCleanup() } label: {
+                    Label(L("清理空文件夹"), systemImage: "trash")
+                }
+                .disabled(opBusy)
             }
             if fileView == .files && !files.isEmpty {
                 Button {
@@ -2306,7 +2326,8 @@ struct FilesTabView: View {
     /// SignedIPAStore.remove 里本来就连文件一起删）。删不掉返回 false，
     /// 调用方写提示，别静默重扫了事。
     private func removeFileFromDisk(_ item: LocalFileItem) -> Bool {
-        if item.isInSignedDir,
+        let isSignedFolder = item.isDirectory && item.isInSignedDir
+        if !item.isDirectory, item.isInSignedDir,
            let record = SignedIPAStore.load().first(where: { SignedIPAStore.url(for: $0) == item.url }) {
             SignedIPAStore.remove(record)
         } else if FileManager.default.fileExists(atPath: item.url.path) {
@@ -2316,7 +2337,9 @@ struct FilesTabView: View {
                 return false
             }
         }
-        return !FileManager.default.fileExists(atPath: item.url.path)
+        guard !FileManager.default.fileExists(atPath: item.url.path) else { return false }
+        if isSignedFolder { SignedIPAStore.forgetDeletedFolder(item.url) }
+        return true
     }
 
     /// 删文件时的续签源提示：这文件是某 App 续签用过的 IPA，删了它
@@ -2325,6 +2348,7 @@ struct FilesTabView: View {
     private func renewalDeleteWarning(for item: LocalFileItem) -> String? {
         // A-2：读内存里的 renewalSources（进页时已读好），不再每行现读
         // RenewalSources.json + 解码；匹配逻辑就是 renewalSource(for:)。
+        if item.isDirectory { return renewalDeleteWarning(forSelection: [item.id]) }
         guard let entry = renewalSource(for: item) else { return nil }
         return L("这是 %@ 续签用的文件，删了它下次就续不了，要重新导入 IPA 才能续。删除后无法恢复", entry.appName)
     }
@@ -2332,8 +2356,10 @@ struct FilesTabView: View {
     /// 批量删里的续签源提示：选中的文件里有续签用过的，就把 App 名列出来。
     private func renewalDeleteWarning(forSelection selected: Set<String>) -> String? {
         // A-2：同上，读内存缓存，不逐条读盘（renewalSource(for:) 内含 isIPA 门）。
-        let names = files.filter { selected.contains($0.id) }
-            .compactMap { renewalSource(for: $0)?.appName }
+        let directories = files.filter { $0.isDirectory && selected.contains($0.id) }
+        let names = Set(files.filter { item in
+            selected.contains(item.id) || directories.contains { item.id.hasPrefix($0.id + "/") }
+        }.compactMap { renewalSource(for: $0)?.appName }).sorted()
         guard !names.isEmpty else { return nil }
         return L("其中 %@ 是续签用的文件，删了它们下次就续不了，要重新导入 IPA 才能续。删除后无法恢复", names.joined(separator: "、"))
     }
@@ -2358,49 +2384,48 @@ struct FilesTabView: View {
         return false
     }
 
-    /// 单删：磁盘上确认没了才从数组里去掉它（含文件夹子项），
-    /// 不用整树重扫；删除没成功（文件还在）就重扫恢复真相，
-    /// 别把还在的文件藏掉。
+    private func isProtectedDeletionTarget(_ item: LocalFileItem) -> Bool {
+        let root = IPALibrary.documentsDir.standardizedFileURL
+        let path = item.url.standardizedFileURL.path
+        guard path.hasPrefix(root.path + "/") else { return true }
+
+        let relativePath = String(path.dropFirst(root.path.count + 1))
+        let components = relativePath.split(separator: "/")
+        guard let first = components.first, !components.contains(where: { $0.hasPrefix(".") }) else {
+            return true
+        }
+        switch first.lowercased() {
+        case "ddi", "reports", "isideload", "rp_pairing_file.plist":
+            return true
+        case "custom", "signed":
+            if components.count == 1 { return true }
+        default:
+            break
+        }
+
+        // Reject alias paths, including a symlink in any ancestor directory.
+        let expectedPath = root.resolvingSymlinksInPath().path + "/" + relativePath
+        return item.isSystem || item.url.resolvingSymlinksInPath().path != expectedPath
+    }
+
+    private func deletionError(for item: LocalFileItem) -> String? {
+        if isProtectedDeletionTarget(item) {
+            return L("This file or folder is protected.")
+        }
+        if engine.isInstallingSource(path: item.url.path) {
+            return L("This file is being installed. Wait until it finishes.")
+        }
+        if engine.isSigningSource(path: item.url.path) {
+            return L("This file is being signed. Wait until it finishes.")
+        }
+        if engine.isRenewingSource(path: item.url.path) {
+            return L("This file is being renewed. Wait until it finishes.")
+        }
+        return nil
+    }
+
     private func delete(_ item: LocalFileItem) {
-        // B-2：文件夹禁删（LAN/WebDAV 早已同规则，应用内对齐）——
-        // Signed 文件夹本身就是目录行，一并拦住；提示走 B-3 的 alert，
-        // 不要只禁不提示。
-        guard !item.isDirectory else {
-            opErrorMessage = L("Folders can't be deleted")
-            opMessage = L("Folders can't be deleted")
-            opFailed = true
-            return
-        }
-        // B-8：正在安装的源文件不删——删了签名步读不到文件，安装死在签名失败。
-        guard !engine.isInstallingSource(path: item.url.path) else {
-            opErrorMessage = L("This file is being installed. Wait until it finishes.")
-            opMessage = L("This file is being installed. Wait until it finishes.")
-            opFailed = true
-            return
-        }
-        // B1+B5：正在签名/续签的源文件不删——签名步/续签步正读它。
-        guard !rejectIfBusySigningOrRenewing(path: item.url.path) else { return }
-        if removeFileFromDisk(item) {
-            files.removeAll {
-                $0.url.path == item.url.path || $0.url.path.hasPrefix(item.url.path + "/")
-            }
-            // B-3：本地已删掉，在途的旧重扫若还写回会把已删文件带回来——
-            // 代际号 +1 使它过期，写回时直接丢弃；本路不另调 refreshFiles。
-            filesRefreshGeneration += 1
-            resetCurrentDirIfNeeded()
-            // C8/A-9：删掉的 IPA 可能是某 App 的续签源——只当删的是 IPA
-            // 才重算配对（installable() 只产 IPA，删非 IPA 不可能改配对）。
-            // 文件页本身不隔离在 @MainActor 上，包进 Task 回主线程调。
-            if item.isIPA {
-                Task { @MainActor in SideloadedAppsManager.shared.refreshRefreshableOnly() }
-            }
-        } else {
-            refreshFiles(resetDir: true)
-            opMessage = L("删除失败，文件仍在")
-            opFailed = true
-            // B-3：失败提示再走一条顶部可见的 alert（页尾 opMessage 在列表底下）。
-            opErrorMessage = L("删除失败，文件仍在")
-        }
+        deleteItems([item])
     }
 
     /// 在当前目录（根目录或进的文件夹里）新建文件夹（轻松签
@@ -2827,74 +2852,64 @@ struct FilesTabView: View {
         }
     }
 
+    private func confirmEmptyFolderCleanup() {
+        let candidates = files.filter {
+            $0.isDirectory && $0.relativeDir == currentDir && $0.childCount == 0
+                && !isProtectedDeletionTarget($0)
+        }
+        if candidates.isEmpty {
+            opErrorMessage = L("当前目录没有可清理的空文件夹。")
+        } else {
+            emptyFoldersToDelete = candidates
+        }
+    }
+
     private func deleteSelection() {
-        var failed = 0
-        var skippedFolders = 0
-        var skippedInstalling = 0
-        var skippedSigning = 0
-        var skippedRenewing = 0
-        var hadIPA = false
-        // A-2：已签名项先分区——一次 load 取出对应记录，一次批量 remove
-        // （一次读清单、一次写回）；非签名项仍逐项 removeFileFromDisk。
-        // 清单里没记录的已签名文件（幽灵文件）回落逐项删，不漏删。
-        var signedToRemove: [SignedIPARecord] = []
-        let signedRecords = SignedIPAStore.load()
-        for item in files where selection.contains(item.id) {
-            // B-2：文件夹跳过不删，记数后统一提示。
-            if item.isDirectory { skippedFolders += 1; continue }
-            // B-8：正在安装的源文件跳过不删，记数后统一提示
-            // （与单删同动作：批量删是单删的另一入口，不另立规则）。
-            if engine.isInstallingSource(path: item.url.path) { skippedInstalling += 1; continue }
-            // B1+B5：正在签名/续签的源文件同样跳过不删，记数后统一提示。
-            if engine.isSigningSource(path: item.url.path) { skippedSigning += 1; continue }
-            if engine.isRenewingSource(path: item.url.path) { skippedRenewing += 1; continue }
-            if item.isIPA { hadIPA = true }
-            if item.isInSignedDir,
-               let record = signedRecords.first(where: { SignedIPAStore.url(for: $0) == item.url }) {
-                signedToRemove.append(record)
-                continue
-            }
-            if !removeFileFromDisk(item) { failed += 1 }
-        }
-        if !signedToRemove.isEmpty {
-            SignedIPAStore.remove(signedToRemove)
-            for record in signedToRemove
-            where FileManager.default.fileExists(atPath: SignedIPAStore.url(for: record).path) {
-                failed += 1
-            }
-        }
+        let targets = files.filter { selection.contains($0.id) }
         selection = []
         selecting = false
+        deleteItems(targets)
+    }
+
+    private func deleteItems(_ items: [LocalFileItem], emptyOnly: Bool = false) {
+        guard !opBusy, !items.isEmpty else { return }
+        let selectedDirectories = Set(items.filter(\.isDirectory).map(\.id))
+        let targets = items.filter { item in
+            var parent = item.url.deletingLastPathComponent()
+            while parent.path.hasPrefix(IPALibrary.documentsDir.path + "/") {
+                if selectedDirectories.contains(parent.path) { return false }
+                parent = parent.deletingLastPathComponent()
+            }
+            return true
+        }
+        var errors: [String] = []
+        var failed = 0
+        var refreshRenewalSources = false
+        for item in targets {
+            if let error = deletionError(for: item) {
+                if !errors.contains(error) { errors.append(error) }
+                continue
+            }
+            if emptyOnly {
+                // An atomic empty-directory removal protects hidden files and
+                // files created after the cleanup confirmation was shown.
+                guard rmdir(item.url.path) == 0 else {
+                    failed += 1
+                    continue
+                }
+            } else if !removeFileFromDisk(item) {
+                failed += 1
+                continue
+            }
+            refreshRenewalSources = refreshRenewalSources || item.isIPA || item.isDirectory
+        }
         refreshFiles(resetDir: true)
-        // C8/A-9：选中项里含 IPA 才重算一次配对；删的全是非 IPA 就不算。
-        if hadIPA {
+        if refreshRenewalSources {
             Task { @MainActor in SideloadedAppsManager.shared.refreshRefreshableOnly() }
         }
-        if failed > 0 {
-            opMessage = L("有 %d 个文件删除失败", failed)
-            opFailed = true
-            // B-3：失败提示再走一条顶部可见的 alert。
-            opErrorMessage = L("有 %d 个文件删除失败", failed)
-        } else if skippedFolders > 0 {
-            // B-2：只跳过了文件夹、其余全删干净时，也要可见地报一句。
-            opMessage = L("Folders can't be deleted")
-            opFailed = true
-            opErrorMessage = L("Folders can't be deleted")
-        } else if skippedInstalling > 0 {
-            // B-8：只跳过了正在安装的文件、其余全删干净时，也要可见地报一句。
-            opMessage = L("This file is being installed. Wait until it finishes.")
-            opFailed = true
-            opErrorMessage = L("This file is being installed. Wait until it finishes.")
-        } else if skippedSigning > 0 {
-            // B1：只跳过了正在签名的文件、其余全删干净时，也要可见地报一句。
-            opMessage = L("This file is being signed. Wait until it finishes.")
-            opFailed = true
-            opErrorMessage = L("This file is being signed. Wait until it finishes.")
-        } else if skippedRenewing > 0 {
-            // B5：只跳过了正在续签的文件、其余全删干净时，也要可见地报一句。
-            opMessage = L("This file is being renewed. Wait until it finishes.")
-            opFailed = true
-            opErrorMessage = L("This file is being renewed. Wait until it finishes.")
+        if failed > 0 { errors.append(L("有 %d 个文件删除失败", failed)) }
+        if !errors.isEmpty {
+            opErrorMessage = errors.joined(separator: "\n")
         }
     }
 
