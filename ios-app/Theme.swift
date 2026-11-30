@@ -137,11 +137,7 @@ enum Theme {
     /// the code (no screenshot, but the surface and the text colour
     /// are the same pair). The two plain icon tiles that use this as
     /// a glyph backdrop go light with it, which stays legible.
-    static let raised = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 20 / 255, green: 30 / 255, blue: 49 / 255, alpha: 1)
-            : UIColor.systemBackground
-    })
+    static let raised = Color(uiColor: .secondarySystemGroupedBackground)
     /// The pale blue that controls and edges are drawn in, faintly, so they
     /// stay in the ramp's hue instead of greying it.
     static let ice = Color(red: 185 / 255, green: 211 / 255, blue: 249 / 255)
@@ -1040,8 +1036,7 @@ struct SectionTitle: View {
         Label {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .textCase(.uppercase)
-                .foregroundStyle(Theme.muted)
+                .foregroundStyle(.secondary)
         } icon: {
             Image(systemName: systemImage)
                 .font(.subheadline)
@@ -1219,7 +1214,6 @@ private struct FieldBackground: ViewModifier {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .background(shape.fill(Theme.control))
-            .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
     }
 }
 
