@@ -1628,7 +1628,7 @@ struct FilesTabView: View {
                                        uniquingKeysWith: { first, _ in first })
         let renewalByBundleID = Dictionary(renewalSources.map { ($0.bundleID, $0) },
                                            uniquingKeysWith: { first, _ in first })
-        FileDetailSheet(item: item, ipaInfo: fileIPAInfo[item.url.path], renewalAppName: renewalSource(for: item, byPath: renewalByPath, byBundleID: renewalByBundleID)?.appName, expiresAt: signedRecords.first(where: { SignedIPAStore.url(for: $0) == item.url })?.expiresAt, onDelete: {
+        return FileDetailSheet(item: item, ipaInfo: fileIPAInfo[item.url.path], renewalAppName: renewalSource(for: item, byPath: renewalByPath, byBundleID: renewalByBundleID)?.appName, expiresAt: signedRecords.first(where: { SignedIPAStore.url(for: $0) == item.url })?.expiresAt, onDelete: {
             detailItem = nil
             // B-1（fileActionButtons 同例）：sheet 正在收起，确认弹窗
             // 推迟一轮 runloop 再立，免得被收起中的 sheet 吞掉。
