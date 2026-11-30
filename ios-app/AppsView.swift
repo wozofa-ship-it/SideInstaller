@@ -1477,8 +1477,8 @@ struct AppsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 10) {
-                header.cascadeItem(0)
                 searchBar
+                header.cascadeItem(0)
                 HStack(alignment: .top, spacing: 10) {
                     refreshAllButton
                     loadButton
@@ -1496,6 +1496,8 @@ struct AppsView: View {
             .animation(.smooth(duration: 0.35), value: manager.jobs)
             .animation(.smooth(duration: 0.35), value: manager.refreshable)
         }
+        .navigationTitle(L("Sideloaded apps"))
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             // F2 (0.9.141): pull to reload the device list.
             // SideloadedAppsManager is @MainActor; load() returns the Task
@@ -1680,7 +1682,8 @@ struct AppsView: View {
     // MARK: Header
 
     private var header: some View {
-        BrandHeader(icon: "app.badge.clock", image: "AppsLogo", title: L("Sideloaded apps")) {
+        HStack {
+            Spacer(minLength: 0)
             if manager.hasLoaded {
                 let expiring = manager.expiringSoon
                 // F-3 (0.9.158): the badge is a filter, not just a count —
