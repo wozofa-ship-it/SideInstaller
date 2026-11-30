@@ -1130,13 +1130,27 @@ struct FilesTabView: View {
         NavigationStack {
             Group {
                 if fileView == .files {
-                    searchableFileScreen
+                    // 参考图：搜索框直接贴在蓝顶栏下面，不用原生
+                    // .searchable 抽屉；过滤仍走 fileSearchText，
+                    // 行内逻辑一字不动。
+                    VStack(spacing: 0) {
+                        SearchBar(text: $fileSearchText,
+                                  placeholder: L("搜索文件名 / App 名 / Bundle ID"))
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                            .padding(.bottom, 4)
+                        fileScreen
+                    }
                 } else {
                     fileScreen
                 }
             }
             .navigationTitle(L("文件列表"))
             .navigationBarTitleDisplayMode(.inline)
+            // 参考图：亮蓝顶栏 + 白字标题/按钮。
+            .toolbarBackground(RefColors.skyBlue, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             // UI-2(b)：失败统一走顶部 alert——opMessage 一变、且本次是失败
             // （opFailed == true），就把文案写到 opErrorMessage 里；
             // 成功路径不触发（opFailed 为 false），静默。
@@ -1342,15 +1356,6 @@ struct FilesTabView: View {
                 allowsMultipleSelection: true
             ) { urls in importFiles(urls) }
         }
-    }
-
-    /// tip 修复：.searchable 直接挂在 fileScreen（opaque some View）上时，
-    /// body 整段表达式类型推断超时；拆成独立属性分开推断。
-    private var searchableFileScreen: some View {
-        fileScreen.searchable(
-            text: $fileSearchText,
-            placement: .navigationBarDrawer(displayMode: .automatic),
-            prompt: L("搜索文件名 / App 名 / Bundle ID"))
     }
 
     private var fileScreen: some View {
@@ -1755,7 +1760,9 @@ struct FilesTabView: View {
         } label: {
             Image(systemName: "ellipsis.circle")
                 .font(.title3)
-                .foregroundStyle(Theme.accent)
+                // 参考图：顶栏是蓝的，菜单标得是白色（原来 Theme.accent
+                // 的蓝在蓝底上看不清）。
+                .foregroundStyle(.white)
         }
     }
 
