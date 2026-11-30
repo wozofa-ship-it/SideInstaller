@@ -235,11 +235,14 @@ struct SettingsView: View {
         @ViewBuilder footer: () -> Footer
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(title: title, systemImage: systemImage)
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
             VStack(alignment: .leading, spacing: 10) { content() }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8)
-            Divider()
+                .padding(12)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
             footer()
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
