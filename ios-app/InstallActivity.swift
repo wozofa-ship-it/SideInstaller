@@ -56,6 +56,7 @@ final class InstallActivity {
     private var observers: Set<AnyCancellable> = []
     /// Counts runs, so an earlier run's watch on the engine stops (`watchEngine`).
     private var runNumber = 0
+    private(set) var backgroundTransitions = 0
 
     /// The identifier of the background task this run submitted, until it ends.
     private var taskID: String?
@@ -91,6 +92,10 @@ final class InstallActivity {
         center.addObserver(forName: UIApplication.didBecomeActiveNotification,
                            object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.cameToForeground() }
+        }
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                           object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.backgroundTransitions += 1 }
         }
         // Both, since iOS lets an app start a Live Activity until it has left
         // the foreground, and a resign alone may be a pulled-down Control Center.
@@ -137,6 +142,7 @@ final class InstallActivity {
     private func watchEngine(run: Int) {
         let engine = Engine.shared
         withObservationTracking {
+            _ = engine.waitingForSigningRecovery
             _ = engine.stepStates
             _ = engine.installProgress
             _ = engine.isCancelling
@@ -314,6 +320,9 @@ final class InstallActivity {
                 : L("This Apple ID doesn't have enough App IDs left: this app needs %d, and %d are left. Each one counts for 7 days, so wait for some to expire or sign in with another Apple ID.",
                     cost.cost, cost.available ?? 0)
             return (L("App IDs for this app"), detail, "number.square.fill")
+        }
+        if engine.waitingForSigningRecovery {
+            return (L("Paused"), L("Return to SideInstaller to retry signing when the network is available."), "wifi")
         }
         if MobileDataMode.shared.prompt?.blocks == true {
             return (L("Try Mobile Data Mode?"), L("Open SideInstaller to finish the install."),

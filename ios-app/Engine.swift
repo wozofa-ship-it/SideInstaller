@@ -51,6 +51,7 @@ struct Guide: Hashable {
 /// A step failure carrying a user-facing message.
 enum EngineError: LocalizedError {
     case message(String)
+    case signingConnectionUnavailable
     /// Apple error 7460: a signing certificate already exists or is pending.
     case certExists
     /// Apple error 8220: the device UDID couldn't be registered with the team.
@@ -72,6 +73,8 @@ enum EngineError: LocalizedError {
         switch self {
         case let .message(m):
             return m
+        case .signingConnectionUnavailable:
+            return L("Signing failed: %@", L("Check the network connection and try again."))
         case .accountLocked:
             return L("Apple has locked this Apple Account for security reasons (error -20209), so every sign-in fails until it's unlocked. Reset its password at iforgot.apple.com, then sign in again with the new password.")
         case .underage:
@@ -596,6 +599,7 @@ final class Engine {
     /// connect step's row can say the run is waiting for the listener instead
     /// of looking stuck. Flipped from the device queue via `setMain`.
     var waitingForPairingPort = false
+    private(set) var waitingForSigningRecovery = false
 
     /// True while the tunnel is being brought up (F-1, 0.9.204 — Seal's
     /// `waitingForLocalDevVPN`): the built-in start or the LocalDevVPN
@@ -1183,7 +1187,7 @@ final class Engine {
                 // the link is still alive before it starts, and re-dial now
                 // instead of failing at the install.
                 try await ensureLinkAliveBeforeSigning()
-                try await signApp(ipa: signIPA)
+                try await signInstallApp(ipa: signIPA)
                 // The certificate hand-off is built on the sign queue, which the
                 // install doesn't use, so it's ready once the install is done.
                 accountConfigTask = startAccountConfig()
@@ -3372,6 +3376,47 @@ final class Engine {
     }
 
     @MainActor
+    private func signInstallApp(ipa: String?) async throws {
+        let activity = InstallActivity.shared
+        try await activity.waitForExecutionTime()
+        // A reconnect before signing can have turned on Airplane Mode again.
+        try await MobileDataMode.shared.requireInternet(.signing)
+        let backgroundTransitions = activity.backgroundTransitions
+        do {
+            try await signApp(ipa: ipa)
+        } catch EngineError.signingConnectionUnavailable {
+            guard activity.backgroundTransitions != backgroundTransitions
+                    || UIApplication.shared.applicationState == .background else {
+                throw EngineError.signingConnectionUnavailable
+            }
+            log("Signing could not open a network connection after switching apps. Waiting to retry in the foreground.")
+            waitingForSigningRecovery = true
+            defer { waitingForSigningRecovery = false }
+            while UIApplication.shared.applicationState != .active {
+                try await Task.sleep(for: .milliseconds(400))
+            }
+            try Task.checkCancellation()
+            try await MobileDataMode.shared.requireInternet(.signing)
+            let deadline = Date().addingTimeInterval(10)
+            while Date() < deadline {
+                try Task.checkCancellation()
+                if await NetworkStatus.internetPath().status == .satisfied {
+                    try Task.checkCancellation()
+                    guard UIApplication.shared.applicationState == .active else {
+                        throw EngineError.signingConnectionUnavailable
+                    }
+                    waitingForSigningRecovery = false
+                    log("Back in SideInstaller with an internet path — retrying signing once.")
+                    try await signApp(ipa: ipa)
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(500))
+            }
+            throw EngineError.signingConnectionUnavailable
+        }
+    }
+
+    @MainActor
     private func signApp(ipa overrideIPA: String? = nil) async throws {
         guard let session = signSession else { throw EngineError.message(L("Not signed in.")) }
         guard let ipa = overrideIPA ?? downloadedIPAPath else { throw EngineError.message(L("No SideStore IPA downloaded.")) }
@@ -3479,6 +3524,11 @@ final class Engine {
             // Carry the UDID so the guide can show it for manual entry.
             if Self.isDeviceRegistrationError(msg) {
                 throw EngineError.deviceRegistration(udid: udid, raw: msg)
+            }
+            let detail = msg.lowercased()
+            if detail.contains("connection refused") || detail.contains("network is unreachable")
+                || detail.contains("failed to lookup address") || detail.contains("dns error") {
+                throw EngineError.signingConnectionUnavailable
             }
             throw EngineError.message(L("Signing failed: %@", friendlyRustError(msg)))
         }

@@ -337,6 +337,9 @@ struct ContentView: View {
     /// with no percentage to show. Same strings as the step badges.
     private var progressSubtitle: String? {
         guard engine.isRunning, !engine.finished else { return nil }
+        if engine.waitingForSigningRecovery {
+            return L("Return to SideInstaller to retry signing when the network is available.")
+        }
         if InstallActivity.shared.paused {
             return L("Open SideInstaller to finish the install.")
         }
