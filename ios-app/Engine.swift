@@ -4024,6 +4024,7 @@ final class Engine {
         // L3 (0.9.195): the install re-dials on its own entry — the
         // keepalive's job is done, and its probes must not queue behind the
         // install.
+        try await InstallActivity.shared.waitForExecutionTime()
         stopLinkKeepalive()
         guard let bundle = signedAppPath else { throw EngineError.message(L("No signed bundle to install.")) }
         setStep(.install, .active)

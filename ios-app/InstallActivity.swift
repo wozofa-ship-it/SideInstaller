@@ -10,7 +10,7 @@ import UserNotifications
 ///
 /// On iOS 26 and later the run is a `BGContinuedProcessingTask`: iOS keeps the
 /// app running in the background for it and shows its progress in a Live
-/// Activity of its own, which can also stop it. Below 26, or when iOS turns the
+/// Activity of its own. Below 26, or when iOS turns the
 /// task down, SideInstaller's own Live Activity (`InstallActivityAttributes`)
 /// shows the progress instead, and the run has the half minute or so of
 /// background time any app gets. When that's up, the activity says so, and the
@@ -50,7 +50,7 @@ final class InstallActivity {
     private var buildName = ""
     /// True once the run has tried for a surface; at most one try per run.
     private var surfaced = false
-    /// True while the run sits suspended in the background, below iOS 26.
+    /// True when background time has run out and the next install checkpoint must wait.
     private var paused = false
     private var observers: Set<AnyCancellable> = []
     /// Counts runs, so an earlier run's watch on the engine stops (`watchEngine`).
@@ -143,6 +143,7 @@ final class InstallActivity {
             _ = engine.teamQuestion
             _ = engine.appIDCost
             _ = engine.guide
+            _ = MobileDataMode.shared.prompt
         } onChange: {
             // `shared` lives for the app's lifetime, so holding it costs nothing.
             Task { @MainActor in
@@ -256,10 +257,10 @@ final class InstallActivity {
     /// needs the user and the background task has the progress, SideInstaller's
     /// own goes up for the need.
     private func leavingForeground() {
-        guard running, task != nil, activity == nil else { return }
+        guard running, activity == nil else { return }
         let state = currentState()
-        guard state.needsUser else { return }
-        startActivity(state, onlyForNeeds: true)
+        guard task == nil || state.needsUser else { return }
+        startActivity(state, onlyForNeeds: task != nil)
     }
 
     private func currentState() -> State {
@@ -312,6 +313,10 @@ final class InstallActivity {
                 : L("This Apple ID doesn't have enough App IDs left: this app needs %d, and %d are left. Each one counts for 7 days, so wait for some to expire or sign in with another Apple ID.",
                     cost.cost, cost.available ?? 0)
             return (L("App IDs for this app"), detail, "number.square.fill")
+        }
+        if MobileDataMode.shared.prompt?.blocks == true {
+            return (L("Try Mobile Data Mode?"), L("Open SideInstaller to finish the install."),
+                    "antenna.radiowaves.left.and.right")
         }
         if engine.attention.isHeld {
             return (L("Tap Trust"), L("Unlock this iPhone and tap Trust when it asks."), "hand.tap.fill")
@@ -407,9 +412,7 @@ final class InstallActivity {
             handBack(id)
             return
         }
-        paused = true
-        Engine.shared.log("Out of background time — the install goes on once SideInstaller is open again.")
-        show(currentState())
+        pauseForForeground()
         // Handed back once the activity has it, but within a second whatever
         // is still queued: iOS ends an app that keeps the time past its end.
         enqueue { [self] in handBack(id) }
@@ -417,6 +420,22 @@ final class InstallActivity {
             try? await Task.sleep(for: .seconds(1))
             handBack(id)
         }
+    }
+
+    private func pauseForForeground() {
+        guard !paused else { return }
+        paused = true
+        Engine.shared.log("Out of background time — waiting for SideInstaller to return to the foreground.")
+        show(currentState())
+    }
+
+    /// Keep the existing pipeline and its signed payload. Never submit a second
+    /// install when a request may already be in flight in installation_proxy.
+    func waitForExecutionTime() async throws {
+        while running, paused, UIApplication.shared.applicationState != .active {
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        try Task.checkCancellation()
     }
 
     // MARK: iOS 26 and later: a continued-processing task
@@ -513,15 +532,16 @@ final class InstallActivity {
         stoppedTaskHold = nil
         expired.setTaskCompleted(success: false)
         guard running else { return }
-        if UIApplication.shared.applicationState == .active {
-            // In front, the run doesn't need it.
-            Engine.shared.log("Background task: iOS ended it — the install carries on while SideInstaller is open.")
+        Engine.shared.log("Background task: continued processing ended — keeping the current install session.")
+        activityOnlyForNeeds = false
+        beginGrace()
+        if UIApplication.shared.applicationState != .active, grace == .invalid {
+            pauseForForeground()
         } else {
-            // There's no telling the two apart, and either way the run can't go
-            // on in the background.
-            Engine.shared.log("Background task: stopped from its Live Activity, or iOS took it back — cancelling the install.")
-            beginGrace()
-            Engine.shared.cancelOneClick()
+            show(currentState())
+        }
+        if UIApplication.shared.applicationState == .active, activity == nil {
+            startActivity(currentState(), onlyForNeeds: false)
         }
     }
 
