@@ -533,7 +533,7 @@ impl XPCMessage {
             message_id: Some(message_id),
         };
 
-        debug!("Decoded {res:#?}");
+        debug!(flags = ?res.flags, message_id = ?res.message_id, "Decoded XPC message");
         Ok(res)
     }
 

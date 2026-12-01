@@ -98,9 +98,12 @@ impl InstallationProxyClient {
                 "BundleIDs":? bundle_identifiers,
             }
         });
-        self.idevice.send_plist(req).await?;
-
-        let mut res = self.idevice.read_plist().await?;
+        let mut res = crate::time::timeout(std::time::Duration::from_secs(12), async {
+            self.idevice.send_plist(req).await?;
+            self.idevice.read_plist_with_limit(16 * 1024 * 1024).await
+        })
+        .await
+        .map_err(|_| InstallationProxyError::OperationFailed("application lookup timed out".into()))??;
         match res.remove("LookupResult") {
             Some(plist::Value::Dictionary(res)) => {
                 Ok(res.into_iter().collect::<HashMap<String, plist::Value>>())
@@ -453,5 +456,32 @@ impl crate::RsdService for InstallationProxyClient {
         let mut idevice = crate::Idevice::new(stream, "");
         idevice.rsd_checkin().await?;
         Ok(Self::new(idevice))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
+
+    #[tokio::test]
+    async fn lookup_rejects_an_oversized_frame_before_reading_the_body() {
+        let (client, mut server) = duplex(4096);
+        let mut client = InstallationProxyClient::new(Idevice::new(Box::new(client), "test"));
+        let peer = tokio::spawn(async move {
+            let request_size = server.read_u32().await.unwrap();
+            let mut request = vec![0; request_size as usize];
+            server.read_exact(&mut request).await.unwrap();
+            server.write_u32(16 * 1024 * 1024 + 1).await.unwrap();
+            // Keep the connection open without sending a body.
+            std::future::pending::<()>().await;
+        });
+
+        let result = crate::time::timeout(std::time::Duration::from_secs(1), client.get_apps(None, None))
+            .await
+            .expect("Lookup should reject the frame length immediately");
+        assert!(matches!(result, Err(IdeviceError::UnexpectedResponse(message))
+            if message.contains("exceeds the")));
+        peer.abort();
     }
 }

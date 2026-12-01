@@ -4358,6 +4358,11 @@ struct IdeviceFfiError *installation_proxy_get_apps(struct InstallationProxyClie
                                                     size_t *out_result_len);
 
 /**
+ * Releases the app list returned by installation_proxy_get_apps.
+ */
+void installation_proxy_apps_free(void *result, size_t count);
+
+/**
  * Frees a handle
  *
  * # Arguments

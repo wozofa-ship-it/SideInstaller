@@ -201,6 +201,18 @@ pub unsafe extern "C" fn installation_proxy_get_apps(
     }
 }
 
+/// Releases the app list returned by installation_proxy_get_apps.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn installation_proxy_apps_free(result: *mut c_void, count: usize) {
+    if !result.is_null() {
+        let slice = std::ptr::slice_from_raw_parts_mut(result.cast::<plist_t>(), count);
+        let apps = unsafe { Box::from_raw(slice) };
+        for &entry in apps.iter() {
+            unsafe { plist_ffi::creation::plist_free(entry as *mut PlistWrapper) };
+        }
+    }
+}
+
 /// Frees a handle
 ///
 /// # Arguments

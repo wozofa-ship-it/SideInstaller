@@ -515,12 +515,12 @@ struct FilesTabView: View {
                               renewalByPath: [String: RenewalSourceEntry],
                               renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
         let isExpanded = expanded.wrappedValue || !fileSearchText.isEmpty
-        return VStack(alignment: .leading, spacing: 12) {
+        return Section {
             Button {
                 expanded.wrappedValue.toggle()
             } label: {
                 HStack(spacing: 12) {
-                    SectionTitle(title: L("Folder"), systemImage: "folder")
+                    Label(L("Folder"), systemImage: "folder")
                     Spacer()
                     Text("\(items.count)")
                         .font(.footnote)
@@ -535,9 +535,6 @@ struct FilesTabView: View {
             if isExpanded {
                 ForEach(items) { item in
                     fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
-                    if item.id != items.last?.id {
-                        Divider()
-                    }
                 }
             }
         }
@@ -551,12 +548,12 @@ struct FilesTabView: View {
                                   renewalByPath: [String: RenewalSourceEntry],
                                   renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
         let expanded = systemFilesExpanded || !fileSearchText.isEmpty
-        return VStack(alignment: .leading, spacing: 12) {
+        return Section {
             Button {
                 systemFilesExpanded.toggle()
             } label: {
                 HStack(spacing: 12) {
-                    SectionTitle(title: L("系统文件"), systemImage: "gearshape")
+                    Label(L("系统文件"), systemImage: "gearshape")
                     Spacer()
                     Text("\(items.count)")
                         .font(.footnote)
@@ -571,9 +568,6 @@ struct FilesTabView: View {
             if expanded {
                 ForEach(items) { item in
                     fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
-                    if item.id != items.last?.id {
-                        Divider()
-                    }
                 }
             }
         }
@@ -613,20 +607,10 @@ struct FilesTabView: View {
         return byBundleID[bundleID]
     }
 
-    /// IPA 行第二行（轻松签文件列表同款）：V版本 | 大小 | Bundle ID；
-    /// 版本缺了就省掉 V 那段，解析失败只显示大小，不造假。
     private func ipaSecondLine(_ item: LocalFileItem) -> String {
         let size = CZFFormattedSize.size(item.size)
-        guard let info = fileIPAInfo[item.url.path] else { return size }
-        var parts: [String] = []
-        if let version = info.version, !version.isEmpty {
-            parts.append("V\(version)")
-        }
-        parts.append(size)
-        if !info.bundleID.isEmpty {
-            parts.append(info.bundleID)
-        }
-        return parts.joined(separator: " | ")
+        guard let version = fileIPAInfo[item.url.path]?.version, !version.isEmpty else { return size }
+        return "\(version) · \(size)"
     }
 
     /// F-2 (0.9.164): the installed-version comparison tag for an IPA row
@@ -1147,8 +1131,8 @@ struct FilesTabView: View {
             }
             .navigationTitle(L("文件列表"))
             .navigationBarTitleDisplayMode(.inline)
-            // 参考图：亮蓝顶栏 + 白字标题/按钮。
-            .toolbarBackground(RefColors.skyBlue, for: .navigationBar)
+            .toolbarBackground(Color(red: 20 / 255, green: 88 / 255, blue: 168 / 255),
+                               for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             // UI-2(b)：失败统一走顶部 alert——opMessage 一变、且本次是失败
@@ -1163,6 +1147,7 @@ struct FilesTabView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { showImporter = true } label: {
                         Image(systemName: "plus")
+                            .foregroundStyle(.white)
                     }
                     .accessibilityLabel(L("导入文件"))
                 }
@@ -1358,37 +1343,41 @@ struct FilesTabView: View {
         }
     }
 
+    @ViewBuilder
     private var fileScreen: some View {
+        if fileView == .files {
+            documentList
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    libraryBranchContent
+                    bodyFooter(partition: filePartition)
+                }
+                .padding(16)
+            }
+            .refreshable { refreshFiles() }
+        }
+    }
+
+    private var documentList: some View {
         let partition = filePartition
         let renewalByPath = Dictionary(renewalSources.map { ($0.ipaPath, $0) },
                                        uniquingKeysWith: { first, _ in first })
         let renewalByBundleID = Dictionary(renewalSources.map { ($0.bundleID, $0) },
                                            uniquingKeysWith: { first, _ in first })
-        return ScrollView {
-            LazyVStack(spacing: 10) {
-                if fileView == .files {
-                    filesBranchContent(partition: partition,
-                                       renewalByPath: renewalByPath,
-                                       renewalByBundleID: renewalByBundleID)
-                } else {
-                    libraryBranchContent
+        return List {
+            filesBranchContent(partition: partition,
+                               renewalByPath: renewalByPath,
+                               renewalByBundleID: renewalByBundleID)
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    bodyFooter(partition: partition)
                 }
-                // 页尾（原来顶栏区的安装状态、导入卡、计数都到这里）：
-                // 安装状态平时不显示，安装进行中/失败时才出现。
-                bodyFooter(partition: partition)
+                .listRowBackground(Color.clear)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 20)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .refreshable {
-            // F2 (0.9.141): pull to rescan the file library. refreshFiles
-            // scans on a detached task and lands on the main actor; the
-            // spinner clears when the call returns and the list updates
-            // as soon as the scan lands.
-            refreshFiles()
-        }
+        .listStyle(.insetGrouped)
+        .refreshable { refreshFiles() }
     }
 
     @ViewBuilder
@@ -1397,47 +1386,51 @@ struct FilesTabView: View {
                                     renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
         // F-1 (0.9.188)：重复组一次算好，排序行按钮与确认 alert 共用。
         let duplicates = duplicateCleanup(in: partition)
-        if selecting {
-            selectionBar(partition: partition).cascadeItem(2)
-        }
-        // 轻松签文件列表式切栏（只过滤 IPA 行）：放搜索框上面，
-        // 跟证书页应用库切栏同例，segmented 样式。
-        Picker(L("文件列表"), selection: $fileTab) {
-            Text(L("未签名 (%d)", partition.unsigned)).tag(FileListTab.unsigned)
-            Text(L("已签名 (%d)", partition.signed)).tag(FileListTab.signed)
-        }
-        .pickerStyle(.segmented)
-        // 切栏触感：点切栏、或菜单"查看文件位置"切栏变化时
-        // 各震一次 .light；后者菜单按钮本身不另震，免得一次点按震两次。
-        .onChange(of: fileTab) { _, _ in
-            CZFHaptics.impact(.light)
-            // B-6：切栏清掉根列表的选择集，免得工具栏还停在
-            // 选择模式；应用库两栏自有独立选择集，不动。
-            selection = []
-            selecting = false
-        }
-        .task(id: fileSearchText) {
-            guard !fileSearchText.isEmpty else { return }
-            for item in partition.ipas where fileTabMatches(item) && fileTypeMatches(item) && fileIPAInfo[item.url.path] == nil {
-                loadFileIPAInfoAndIcon(for: item)
+        Section {
+            if selecting {
+                selectionBar(partition: partition).cascadeItem(2)
             }
-        }
-        .task(id: filesRefreshGeneration) {
-            for item in partition.ipas where !item.isSigned && fileIPAInfo[item.url.path] == nil {
-                loadFileIPAInfoAndIcon(for: item)
+            // 轻松签文件列表式切栏（只过滤 IPA 行）：放搜索框上面，
+            // 跟证书页应用库切栏同例，segmented 样式。
+            Picker(L("文件列表"), selection: $fileTab) {
+                Text(L("未签名 (%d)", partition.unsigned)).tag(FileListTab.unsigned)
+                Text(L("已签名 (%d)", partition.signed)).tag(FileListTab.signed)
             }
-        }
-        if currentDir.isEmpty, !duplicates.toDelete.isEmpty {
-            Button {
+            .pickerStyle(.segmented)
+            // 切栏触感：点切栏、或菜单"查看文件位置"切栏变化时
+            // 各震一次 .light；后者菜单按钮本身不另震，免得一次点按震两次。
+            .onChange(of: fileTab) { _, _ in
                 CZFHaptics.impact(.light)
-                pendingDuplicateCleanup = duplicates
-            } label: {
-                Text(L("Clean up old copies (%d)", duplicates.toDelete.count))
+                // B-6：切栏清掉根列表的选择集，免得工具栏还停在
+                // 选择模式；应用库两栏自有独立选择集，不动。
+                selection = []
+                selecting = false
             }
-            .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-            .controlSize(.small)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .task(id: fileSearchText) {
+                guard !fileSearchText.isEmpty else { return }
+                for item in partition.ipas where fileTabMatches(item) && fileTypeMatches(item) && fileIPAInfo[item.url.path] == nil {
+                    loadFileIPAInfoAndIcon(for: item)
+                }
+            }
+            .task(id: filesRefreshGeneration) {
+                for item in partition.ipas where !item.isSigned && fileIPAInfo[item.url.path] == nil {
+                    loadFileIPAInfoAndIcon(for: item)
+                }
+            }
+            if currentDir.isEmpty, !duplicates.toDelete.isEmpty {
+                Button {
+                    CZFHaptics.impact(.light)
+                    pendingDuplicateCleanup = duplicates
+                } label: {
+                    Text(L("Clean up old copies (%d)", duplicates.toDelete.count))
+                }
+                .buttonStyle(SecondaryButtonStyle(), sound: .tap)
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
         if !currentDir.isEmpty {
             let dirItems = currentDirItems
             let dirVisible = visibleDirItems(in: dirItems)
@@ -1481,8 +1474,6 @@ struct FilesTabView: View {
                         .cascadeItem(2)
                 }
             }
-        } else if files.isEmpty {
-            emptyCard.cascadeItem(2)
         } else {
             ipaList(partition: partition, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
             if fileTab == .unsigned {
@@ -1497,16 +1488,13 @@ struct FilesTabView: View {
                 let otherFolders = otherFiles.filter { $0.isDirectory }
                 let otherNonFolders = otherFiles.filter { !$0.isDirectory }
                 if !otherNonFolders.isEmpty {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        SectionTitle(title: L("其他文件"), systemImage: "doc")
+                    Section {
                         ForEach(otherNonFolders) { item in
                             fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
-                            if item.id != otherNonFolders.last?.id {
-                                Divider()
-                            }
                         }
+                    } header: {
+                        Text(L("其他文件"))
                     }
-                    .cascadeItem(3)
                 }
                 if !otherFolders.isEmpty {
                     foldersGroup(items: otherFolders,
@@ -2020,28 +2008,26 @@ struct FilesTabView: View {
     /// B-3 (0.9.167)：计数是调用方传进来的过滤后数量，不再自己读
     /// currentDirItems.count（那是过滤前的数）。
     private func currentDirBar(count: Int) -> some View {
-        PanelCard(padding: 16) {
-            HStack(spacing: 8) {
-                Button {
-                    currentDir = (currentDir as NSString).deletingLastPathComponent
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.left")
-                        Text(L("Back"))
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
+        HStack(spacing: 8) {
+            Button {
+                currentDir = (currentDir as NSString).deletingLastPathComponent
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left")
+                    Text(L("Back"))
                 }
-                .buttonStyle(.plain)
-                Text(currentDirName)
-                    .font(.headline)
-                    .lineLimit(1)
-                Spacer()
-                Text(L("%d 项", count))
-                    .font(.footnote)
-                    .foregroundStyle(Theme.muted)
+                .font(.footnote.weight(.semibold))
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            Text(currentDirName)
+                .font(.headline)
+                .lineLimit(1)
+            Spacer()
+            Text(L("%d 项", count))
+                .font(.footnote)
+                .foregroundStyle(Theme.muted)
         }
     }
 
@@ -2050,46 +2036,48 @@ struct FilesTabView: View {
     private func folderSection(items: [LocalFileItem],
                                renewalByPath: [String: RenewalSourceEntry],
                                renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
-        LazyVStack(alignment: .leading, spacing: 12) {
+        Section {
             ForEach(items) { item in
                 fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
-                if item.id != items.last?.id {
-                    Divider()
+            }
+        }
+    }
+
+    private func ipaList(partition: FilePartition,
+                         renewalByPath: [String: RenewalSourceEntry],
+                         renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
+        let list = filteredIPAs(partition: partition)
+        return Section {
+            if list.isEmpty {
+                if fileSearchText.isEmpty, fileTypeFilter == .all {
+                    emptyIPAState
+                } else {
+                    Text(L("No files match the current filter."))
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                ForEach(list) { item in
+                    fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
                 }
             }
         }
     }
 
-    /// 轻松签文件列表式 IPA 列表（切栏 + 搜索过滤后）：行格式见
-    /// fileRow 的 IPA 分支（图标 + 名 + 版本|大小|Bundle ID + 文件名），
-    /// 点行弹底部动作菜单；空态按切栏/搜索区分文案，不空白。
-    /// 无卡片头（参考图里列表就是平铺的），跟其他文件组区分开。
-    @ViewBuilder
-    private func ipaList(partition: FilePartition,
-                         renewalByPath: [String: RenewalSourceEntry],
-                         renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
-        LazyVStack(alignment: .leading, spacing: 12) {
-            // A-5(a)：ForEach 外求一次存局部量，不再每行重建数组。
-            let list = filteredIPAs(partition: partition)
-            if list.isEmpty {
-                // F-1 (0.9.167)：类型筛到 ZIP/文件夹时 IPA 区定义上就是
-                // 空的，别说“还没有已签名的 IPA。”——那句只在类型为全部时真。
-                Text(fileSearchText.isEmpty
-                     ? (fileTypeFilter == .all
-                        ? (fileTab == .unsigned ? L("还没有未签名的 IPA。") : L("还没有已签名的 IPA。"))
-                        : L("No files match the current filter."))
-                     : L("没有匹配的 IPA。"))
-                    .font(.footnote)
-                    .foregroundStyle(Theme.muted)
-            } else {
-                ForEach(list) { item in
-                    fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
-                    if item.id != list.last?.id {
-                        Divider()
-                    }
+    private var emptyIPAState: some View {
+        ContentUnavailableView {
+            Label(fileTab == .unsigned ? L("还没有未签名的 IPA。") : L("还没有已签名的 IPA。"),
+                  systemImage: fileTab == .unsigned ? "doc.badge.plus" : "checkmark.seal")
+        } description: {
+            EmptyView()
+        } actions: {
+            if fileTab == .unsigned {
+                Button { showImporter = true } label: {
+                    Label(L("导入文件"), systemImage: "plus")
                 }
+                .buttonStyle(.borderedProminent)
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     /// 轻松签文件列表式第二行：文件夹是“n 项”，文件是“大小  时间”。
@@ -2182,7 +2170,7 @@ struct FilesTabView: View {
                     // 行内不再放分享/去签名/安装/删除按钮——点行弹
                     // 底部动作菜单，菜单里全有；右侧ⓘ 点开详情
                     // （与非 IPA 行一致）。
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(ipaDisplayName(item))
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
@@ -2193,12 +2181,17 @@ struct FilesTabView: View {
                         // F-2 (0.9.164): how this file's version compares
                         // with the installed one.
                         if let tag = installedVersionTag(for: item) {
-                            StatusPill(text: tag.text, systemImage: tag.systemImage, color: tag.color)
+                            Label(tag.text, systemImage: tag.systemImage)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(tag.color)
                         }
-                        Text(item.name)
-                            .font(.caption)
-                            .foregroundStyle(Theme.muted)
-                            .lineLimit(1)
+                        if ipaDisplayName(item).localizedCaseInsensitiveCompare(
+                            item.url.deletingPathExtension().lastPathComponent) != .orderedSame {
+                            Text(item.name)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
@@ -2227,9 +2220,11 @@ struct FilesTabView: View {
                     .font(.title3)
                     .frame(minWidth: 44, minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
+                .accessibilityLabel(L("详情"))
             }
         }
+        .padding(.vertical, 4)
         .contentShape(Rectangle())
         // IPA 行图标 + 信息：行出现时触发一次合流解析（文件换了就重取，
         // 键里带大小 + 修改时间；取不到也记 tried，不死循环）。

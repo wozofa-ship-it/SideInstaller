@@ -483,9 +483,15 @@ impl Idevice {
     /// # Errors
     /// Returns `IdeviceError` if reading, parsing fails, or device reports an error
     async fn read_plist(&mut self) -> Result<plist::Dictionary, IdeviceError> {
-        let res = self.read_plist_value().await?;
-        let res: plist::Dictionary = plist::from_value(&res)?;
-        debug!("Received plist: {}", pretty_print_dictionary(&res));
+        self.read_plist_with_limit(u32::MAX).await
+    }
+
+    async fn read_plist_with_limit(&mut self, limit: u32) -> Result<plist::Dictionary, IdeviceError> {
+        let res = self.read_plist_value_with_limit(limit).await?;
+        let plist::Value::Dictionary(res) = res else {
+            return Err(IdeviceError::UnexpectedResponse("expected a plist dictionary".into()));
+        };
+        debug!("Received plist dictionary ({} keys)", res.len());
 
         if let Some(e) = res.get("Error") {
             let e = match e {
@@ -519,12 +525,23 @@ impl Idevice {
         Ok(res)
     }
 
+    #[cfg(any(feature = "pcapd", feature = "springboardservices"))]
     async fn read_plist_value(&mut self) -> Result<plist::Value, IdeviceError> {
+        self.read_plist_value_with_limit(u32::MAX).await
+    }
+
+    async fn read_plist_value_with_limit(&mut self, limit: u32) -> Result<plist::Value, IdeviceError> {
         if let Some(socket) = &mut self.socket {
             debug!("Reading response size");
             let mut buf = [0u8; 4];
             socket.read_exact(&mut buf).await?;
             let len = u32::from_be_bytes(buf);
+            if len > limit {
+                return Err(IdeviceError::UnexpectedResponse(format!(
+                    "plist frame of {len} bytes exceeds the {limit}-byte limit"
+                )));
+            }
+            debug!("Reading response body ({len} bytes)");
             let mut buf = vec![0; len as usize];
             socket.read_exact(&mut buf).await?;
             let res: plist::Value = plist::from_bytes(&buf)?;

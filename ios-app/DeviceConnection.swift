@@ -1200,8 +1200,9 @@ final class DeviceConnection {
             err = installation_proxy_get_apps(client, nil, nil, 0, &result, &count)
         }
         try check(err, "installation_proxy_get_apps failed")
-        guard let result, count > 0 else { return [] }
+        guard let result else { return [] }
 
+        defer { installation_proxy_apps_free(result, count) }
         let apps = result.assumingMemoryBound(to: plist_t?.self)
         var out: [String] = []
         out.reserveCapacity(count)
@@ -1214,9 +1215,7 @@ final class DeviceConnection {
             if let name { line += "  \"\(name)\"" }
             if let version { line += "  v\(version)" }
             out.append(line)
-            if let appPlist { plist_free(appPlist) }
         }
-        // The outer plist_t array has no exposed free: a tiny per-call leak.
         return out
     }
 
@@ -1239,8 +1238,9 @@ final class DeviceConnection {
         var count = 0
         try check(installation_proxy_get_apps(client, nil, nil, 0, &result, &count),
                   "installation_proxy_get_apps failed")
-        guard let result, count > 0 else { return [] }
+        guard let result else { return [] }
 
+        defer { installation_proxy_apps_free(result, count) }
         let apps = result.assumingMemoryBound(to: plist_t?.self)
         var out: [InstalledApp] = []
         out.reserveCapacity(count)
@@ -1250,7 +1250,6 @@ final class DeviceConnection {
                 out.append(InstalledApp(bundleID: bid,
                                         displayName: plistString(appPlist, "CFBundleDisplayName")))
             }
-            if let appPlist { plist_free(appPlist) }
         }
         return out
     }
@@ -1272,14 +1271,10 @@ final class DeviceConnection {
         var count = 0
         try check(installation_proxy_get_apps(client, nil, nil, 0, &result, &count),
                   "installation_proxy_get_apps failed")
-        guard let result, count > 0 else { return [] }
+        guard let result else { return [] }
 
+        defer { installation_proxy_apps_free(result, count) }
         let apps = result.assumingMemoryBound(to: plist_t?.self)
-        defer {
-            for i in 0..<count { plist_free(apps[i]) }
-            idevice_data_free(result.assumingMemoryBound(to: UInt8.self),
-                              UInt(count * MemoryLayout<plist_t?>.stride))
-        }
 
         var out: [[String: Any]] = []
         out.reserveCapacity(count)
@@ -1318,14 +1313,10 @@ final class DeviceConnection {
             }
         }
         try check(err, "installation_proxy_get_apps failed")
-        guard let result, count > 0 else { return false }
+        guard let result else { return false }
 
+        defer { installation_proxy_apps_free(result, count) }
         let apps = result.assumingMemoryBound(to: plist_t?.self)
-        defer {
-            for i in 0..<count { plist_free(apps[i]) }
-            idevice_data_free(result.assumingMemoryBound(to: UInt8.self),
-                              UInt(count * MemoryLayout<plist_t?>.stride))
-        }
         return (0..<count).contains { plistString(apps[$0], "CFBundleIdentifier") == bundleID }
     }
 
@@ -1360,8 +1351,9 @@ final class DeviceConnection {
         // keeps installd's reply a fraction of the size.
         try check("User".withCString { installation_proxy_get_apps(client, $0, nil, 0, &result, &count) },
                   "installation_proxy_get_apps failed")
-        guard let result, count > 0 else { return nil }
+        guard let result else { return nil }
 
+        defer { installation_proxy_apps_free(result, count) }
         let apps = result.assumingMemoryBound(to: plist_t?.self)
         var byName: String?
         var exact: String?
@@ -1375,7 +1367,6 @@ final class DeviceConnection {
                 if bid == bundleIDBase { exact = bid }
                 else if bid.hasPrefix(bundleIDBase + ".") { suffixed = bid }
             }
-            if let appPlist { plist_free(appPlist) }
         }
         return byName ?? exact ?? suffixed
     }
