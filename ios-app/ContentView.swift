@@ -337,6 +337,9 @@ struct ContentView: View {
     /// with no percentage to show. Same strings as the step badges.
     private var progressSubtitle: String? {
         guard engine.isRunning, !engine.finished else { return nil }
+        if InstallActivity.shared.paused {
+            return L("Open SideInstaller to finish the install.")
+        }
         let step = currentStep
         let state = engine.stepStates[step] ?? .pending
         if state == .active, engine.waitingForTunnel, step == .network {

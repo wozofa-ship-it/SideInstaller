@@ -86,8 +86,8 @@ enum MobileDataInternetNeed: Equatable {
 final class MobileDataActionContext: @unchecked Sendable {
     let feature: MobileDataFeature
     let started = Date()
-    /// The answer to the offer; nil until it's been asked.
-    var accepted: Bool?
+    /// Whether this action accepted Airplane Mode recovery.
+    var accepted = false
     /// Set once it has ended, so a task it left running asks nothing more.
     var ended = false
     /// Tunnels opened in Airplane Mode for it.
@@ -141,11 +141,12 @@ final class MobileDataMode {
 
     private(set) var prompt: Prompt?
     private(set) var waiting: Waiting?
+    private(set) var waitingForWiFi = false
     /// True from the first yes until Wi-Fi is back. While it is, the tunnel
     /// open is kept and reused (`DeviceConnection.keepsOpenTunnel`).
     private(set) var isOn = false
 
-    @ObservationIgnored private var offerAnswer: Bool?
+    @ObservationIgnored private var acceptedOffer = false
     /// True from Airplane Mode being on until the dial for it has ended.
     @ObservationIgnored private var dialingInAirplaneMode = false
     @ObservationIgnored private var cancelRequested = false
@@ -166,7 +167,10 @@ final class MobileDataMode {
     private func setPrompt(_ new: Prompt?) {
         guard prompt != new else { return }
         prompt = new
-        if new == nil { waiting = nil }
+        if new == nil {
+            waiting = nil
+            waitingForWiFi = false
+        }
         overlay.update(shown: new != nil)
     }
 
@@ -198,7 +202,7 @@ final class MobileDataMode {
 
     private func finish(_ action: MobileDataActionContext) {
         action.ended = true
-        guard action.accepted == true || action.airplaneRequests > 0 else { return }
+        guard action.accepted || action.airplaneRequests > 0 else { return }
         log(String(format: "%@ ended after %.0f s: %d tunnel(s) opened in Airplane Mode, Airplane Mode asked for %d time(s).",
                    action.feature.rawValue, Date().timeIntervalSince(action.started),
                    action.tunnelsOpened, action.airplaneRequests))
@@ -334,41 +338,27 @@ final class MobileDataMode {
 
     /// False when Wi-Fi came back while waiting, so the caller can dial again.
     private func ensureAccepted(_ action: MobileDataActionContext) async throws -> Bool {
-        switch action.accepted {
-        case true?:
-            return true
-        case false?:
-            throw Self.declined
-        case nil:
-            log("offered for \(action.feature.rawValue) (\(NetworkStatus.links().summary)).")
-            offerAnswer = nil
-            let answer = try await withPrompt(.offer) { () -> Bool? in
-                while true {
-                    try checkCancelled()
-                    if NetworkStatus.links().wifi { return nil }
-                    if let answer = offerAnswer { return answer }
-                    try await Task.sleep(for: .milliseconds(400))
-                }
+        guard !action.accepted else { return true }
+        log("offered for \(action.feature.rawValue) (\(NetworkStatus.links().summary)).")
+        let accepted = try await withPrompt(.offer) {
+            acceptedOffer = false
+            while true {
+                try checkCancelled()
+                if NetworkStatus.links().wifi { return false }
+                if acceptedOffer { return true }
+                try await Task.sleep(for: .milliseconds(400))
             }
-            guard let yes = answer else {
-                log("Wi-Fi came on while waiting for the cellular recovery choice. Retrying the pairing connection.")
-                return false
-            }
-            action.accepted = yes
-            guard yes else {
-                log("declined for \(action.feature.rawValue).")
-                throw Self.declined
-            }
-            log("accepted for \(action.feature.rawValue).")
-            isOn = true
-            DeviceConnection.keepsOpenTunnel = true
-            return true
         }
+        guard accepted else {
+            log("Wi-Fi came on while waiting for the cellular recovery choice. Retrying the pairing connection.")
+            return false
+        }
+        action.accepted = true
+        log("accepted for \(action.feature.rawValue).")
+        isOn = true
+        DeviceConnection.keepsOpenTunnel = true
+        return true
     }
-
-    /// What stops an action whose user would rather use Wi-Fi: it ends like
-    /// Cancel, with no error, since the offer already said how.
-    private static var declined: Error { CancellationError() }
 
     /// Shows `shown` while `body` waits on it, one popup at a time.
     private func withPrompt<T>(_ shown: Prompt, _ body: () async throws -> T) async throws -> T {
@@ -413,8 +403,14 @@ final class MobileDataMode {
 
     // MARK: The popup's buttons
 
-    func answerOffer(_ yes: Bool) {
-        offerAnswer = yes
+    func acceptOffer() {
+        guard prompt == .offer else { return }
+        acceptedOffer = true
+    }
+
+    func waitForWiFi() {
+        guard prompt == .offer else { return }
+        waitingForWiFi = true
     }
 
     /// Ends what the popup holds up, as its X and Cancel do; closes the note.
@@ -503,35 +499,29 @@ struct MobileDataPopup: View {
     var body: some View {
         switch prompt {
         case .offer:
-            PopupCard(title: L("Try Mobile Data Mode?"),
-                      systemImage: "antenna.radiowaves.left.and.right",
+            PopupCard(title: mode.waitingForWiFi ? L("Waiting for Wi-Fi…") : L("The pairing connection could not be opened over cellular."),
+                      systemImage: mode.waitingForWiFi ? "wifi" : "antenna.radiowaves.left.and.right",
                       tint: Theme.accent, onClose: { mode.close() }) {
-                VStack(alignment: .leading, spacing: 16) {
-                    BetaBadge()
-                    paragraph(L("The pairing connection could not be opened over cellular."))
-                    paragraph(L("Mobile Data Mode works around that with Airplane Mode: you turn it on while SideInstaller connects, and off again when SideInstaller needs the internet. SideInstaller tells you when."),
-                              secondary: true)
-                    Label {
-                        Text(L("Wi-Fi is the stable way, and the safer one. To use it, turn on Wi-Fi and try again."))
-                            .font(.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "wifi")
-                            .foregroundStyle(Theme.positive)
+                VStack(alignment: .leading, spacing: 12) {
+                    if mode.waitingForWiFi {
+                        paragraph(L("Turn on Wi-Fi. SideInstaller will retry the same install automatically."))
+                        ProgressView()
+                            .accessibilityLabel(L("Waiting for Wi-Fi…"))
+                    } else {
+                        paragraph(L("Connect to Wi-Fi or briefly turn on Airplane Mode to establish the pairing connection."))
                     }
-                    VStack(spacing: 12) {
-                        Button { mode.answerOffer(true) } label: {
-                            Label(L("Try Mobile Data Mode"), systemImage: "airplane")
-                        }
-                        .buttonStyle(PrimaryButtonStyle())
-                        Button { mode.answerOffer(false) } label: {
+                    Button { mode.acceptOffer() } label: {
+                        Label(L("Try Mobile Data Mode"), systemImage: "airplane")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    if !mode.waitingForWiFi {
+                        Button { mode.waitForWiFi() } label: {
                             Label(L("Use Wi-Fi Instead"), systemImage: "wifi")
-                                .font(.subheadline.weight(.medium))
-                                .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(SecondaryButtonStyle(), sound: .tap)
+                        .buttonStyle(.bordered)
                     }
                 }
+                .controlSize(.large)
             }
         case .airplaneOn(let again, let pairing):
             PopupCard(title: L("Turn on Airplane Mode"), systemImage: "airplane",

@@ -30,6 +30,7 @@ import UserNotifications
 /// They go up once the app is in front past that, which on a fresh pairing is
 /// when the user comes back from Settings.
 @MainActor
+@Observable
 final class InstallActivity {
 
     static let shared = InstallActivity()
@@ -51,7 +52,7 @@ final class InstallActivity {
     /// True once the run has tried for a surface; at most one try per run.
     private var surfaced = false
     /// True when background time has run out and the next install checkpoint must wait.
-    private var paused = false
+    private(set) var paused = false
     private var observers: Set<AnyCancellable> = []
     /// Counts runs, so an earlier run's watch on the engine stops (`watchEngine`).
     private var runNumber = 0
@@ -516,6 +517,7 @@ final class InstallActivity {
             return
         }
         self.task = task
+        paused = false
         task.progress.totalUnitCount = 1000
         taskShows = nil
         show(currentState())
