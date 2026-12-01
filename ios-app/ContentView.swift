@@ -107,9 +107,6 @@ struct ContentView: View {
                         updateBanner.transition(.cardAppear)
                     }
                     appCard.cascadeItem(1)
-                    installSurface
-                        .cascadeItem(cascade(3))
-                        .zIndex(1)
                     // Below iOS 27 a pairing file must be imported, so show the
                     // import card.
                     if showsPairingCard {
@@ -130,6 +127,9 @@ struct ContentView: View {
                             deviceStatusCard.cascadeItem(cascade(2))
                         }
                     }
+                    installSurface
+                        .cascadeItem(cascade(3))
+                        .zIndex(1)
                     // The Install button, which grows into the run's progress.
                     // Drawn over what follows, so the button below tucks in
                     // under it.
@@ -162,15 +162,11 @@ struct ContentView: View {
                     footer.cascadeItem(cascade(6))
                 }
                 .padding(16)
-                // One modifier per piece of state, so only its own card animates.
                 .animation(.smooth(duration: 0.35), value: updateChecker.showBanner)
                 // The surface's change of shape, and what it pushes along.
                 .animation(.smooth(duration: 0.45), value: showProgress)
-                .animation(.smooth(duration: 0.4), value: engine.finished)
-                .animation(.smooth(duration: 0.3), value: engine.isRunning)
                 .animation(.smooth(duration: 0.35), value: advancedExpanded)
                 .animation(.smooth(duration: 0.35), value: signSettingsExpanded)
-                .animation(.smooth(duration: 0.35), value: showsAdvanced)
             }
             .background(AppBackground())
             .navigationTitle(L("Install"))

@@ -50,19 +50,25 @@ struct AboutView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    header.cascadeItem(0)
-                    updateCheck.cascadeItem(1)
-                    summary.cascadeItem(2)
-                    links.cascadeItem(3)
-                    thanks.cascadeItem(4)
-                    builtWith.cascadeItem(5)
+            List {
+                Section {
+                    header
+                    updateCheck
+                } footer: {
+                    Text(L("SideInstaller installs SideStore and LiveContainer straight onto your iPhone, with no PC involved."))
                 }
-                .padding(20)
-                .pageColumn()
+                Section(L("Links")) {
+                    links
+                }
+                Section {
+                    DisclosureGroup(L("Special thanks")) { thanks }
+                    DisclosureGroup(L("Built with")) { builtWith }
+                }
             }
-            .background(AppBackground())
+            .listStyle(.insetGrouped)
+            .listSectionSpacing(12)
+            .navigationTitle(L("About"))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { settingsToolbarItem(isPresented: $showSettings) }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $showCrypto) { CryptoDonationsView() }
@@ -80,10 +86,21 @@ struct AboutView: View {
     // MARK: Header
 
     private var header: some View {
-        BrandHeader(icon: "info.circle.fill", image: "AppLogo", title: "SideInstaller 🅥",
-                    subtitle: L("an app by Frizzle") + "\n解剖自我 🅥 " + L("Modified edition")) {
-            versionPill
+        HStack(alignment: .top, spacing: 12) {
+            Image("AppLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 50, height: 50)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("SideInstaller 🅥").font(.headline)
+                Text(L("an app by Frizzle") + " · 解剖自我 🅥 " + L("Modified edition"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                versionPill
+            }
         }
+        .padding(.vertical, 4)
     }
 
     /// The version line: static text when there's nothing to update, a
@@ -171,40 +188,38 @@ struct AboutView: View {
     /// line reports the outcome; a newer version also lights the Install
     /// tab's banner, which carries the download link.
     private var updateCheck: some View {
-        PanelCard {
-            VStack(alignment: .leading, spacing: 12) {
-                AboutRow(systemImage: "arrow.down.circle",
-                         title: L("Check for updates"),
-                         detail: updateCheckDetail,
-                         action: { runUpdateCheck() })
-                // F-1 (0.9.177): the verified newer release's notes —
-                // the same section as the Install banner; only when an
-                // install is actually offered.
-                // F-2 (0.9.178): tap it for the full notes (the Install
-                // banner's `ReleaseNotesSheet` 同款).
-                if updateChecker.selfUpdateAvailable, let notes = updateChecker.releaseNotesPreview {
-                    Button {
-                        showingReleaseNotes = true
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(L("What's new"))
-                                    .font(.subheadline.weight(.medium))
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.footnote)
-                                    .foregroundStyle(Theme.muted)
-                            }
-                            Text(notes)
+        VStack(alignment: .leading, spacing: 10) {
+            AboutRow(systemImage: "arrow.down.circle",
+                     title: L("Check for updates"),
+                     detail: updateCheckDetail,
+                     action: { runUpdateCheck() })
+            // F-1 (0.9.177): the verified newer release's notes —
+            // the same section as the Install banner; only when an
+            // install is actually offered.
+            // F-2 (0.9.178): tap it for the full notes (the Install
+            // banner's `ReleaseNotesSheet` 同款).
+            if updateChecker.selfUpdateAvailable, let notes = updateChecker.releaseNotesPreview {
+                Button {
+                    showingReleaseNotes = true
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(L("What's new"))
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Image(systemName: "chevron.right")
                                 .font(.footnote)
                                 .foregroundStyle(Theme.muted)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        Text(notes)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.plain)
-                    .sheet(isPresented: $showingReleaseNotes) {
-                        ReleaseNotesSheet(updateChecker: updateChecker)
-                    }
+                }
+                .buttonStyle(.plain)
+                .sheet(isPresented: $showingReleaseNotes) {
+                    ReleaseNotesSheet(updateChecker: updateChecker)
                 }
             }
         }
@@ -304,122 +319,93 @@ struct AboutView: View {
         }
     }
 
-    // MARK: What it is
-
-    private var summary: some View {
-        PanelCard {
-            VStack(alignment: .leading, spacing: 12) {
-                sectionTitle(L("About"), systemImage: "info.circle")
-                Text(L("SideInstaller installs SideStore and LiveContainer straight onto your iPhone, with no PC involved."))
-                    .font(.subheadline)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
     // MARK: Links
 
+    @ViewBuilder
     private var links: some View {
-        PanelCard {
-            VStack(alignment: .leading, spacing: 16) {
-                sectionTitle(L("Links"), systemImage: "link")
-                AboutRow(systemImage: "chevron.left.forwardslash.chevron.right",
-                         title: L("Source code"),
-                         urlString: "https://github.com/FrizzleM/SideInstaller/tree/main")
-                AboutRow(systemImage: "exclamationmark.bubble",
-                         title: L("Report a problem"),
-                         detail: L("Opens a GitHub issue with this app's details, its log and crash logs."),
-                         action: { showReport = true })
-                AboutRow(systemImage: "bubble.left.and.bubble.right",
-                         title: L("Discord"),
-                         urlString: "https://discord.gg/sQ5Y8vbYJS")
-                AboutRow(systemImage: "cup.and.saucer",
-                         title: L("Support the project"),
-                         urlString: "https://ko-fi.com/frizzlem")
-                AboutRow(systemImage: "bitcoinsign.circle",
-                         title: L("Crypto"),
-                         detail: L("Donation wallets for Bitcoin, Ethereum and Solana."),
-                         action: { showCrypto = true })
-            }
-        }
+        AboutRow(systemImage: "chevron.left.forwardslash.chevron.right",
+                 title: L("Source code"),
+                 urlString: "https://github.com/wozofa-ship-it/SideInstaller/tree/ui-redesign")
+        AboutRow(systemImage: "exclamationmark.bubble",
+                 title: L("Report a problem"),
+                 detail: L("Opens a GitHub issue with this app's details, its log and crash logs."),
+                 action: { showReport = true })
+        AboutRow(systemImage: "bubble.left.and.bubble.right",
+                 title: L("Discord"),
+                 urlString: "https://discord.gg/sQ5Y8vbYJS")
+        AboutRow(systemImage: "cup.and.saucer",
+                 title: L("Support the project"),
+                 urlString: "https://ko-fi.com/frizzlem")
+        AboutRow(systemImage: "bitcoinsign.circle",
+                 title: L("Crypto"),
+                 detail: L("Donation wallets for Bitcoin, Ethereum and Solana."),
+                 action: { showCrypto = true })
     }
 
     // MARK: Special thanks
 
+    @ViewBuilder
     private var thanks: some View {
-        PanelCard {
-            VStack(alignment: .leading, spacing: 16) {
-                sectionTitle(L("Special thanks"), systemImage: "heart")
-                AboutRow(systemImage: "hammer",
-                         title: "jkcoxson",
-                         detail: L("For idevice, the library SideInstaller talks to your iPhone through. None of this exists without it."),
-                         urlString: "https://github.com/jkcoxson/idevice")
-                AboutRow(systemImage: "ladybug",
-                         title: "Vexon",
-                         detail: L("For the support, and for spotting the bugs that got fixed because of it."))
-                AboutRow(systemImage: "character.bubble",
-                         title: "so-5699",
-                         detail: L("For the Japanese translation."),
-                         urlString: "https://github.com/so-5699")
-                AboutRow(systemImage: "character.bubble",
-                         title: "kes158",
-                         detail: L("For the Korean translation."),
-                         urlString: "https://github.com/kes158")
-                AboutRow(systemImage: "character.bubble",
-                         title: "Mr3242-Scripter",
-                         detail: L("For the Turkish translation."),
-                         urlString: "https://github.com/Mr3242-Scripter")
-            }
-        }
+        AboutRow(systemImage: "hammer",
+                 title: "jkcoxson",
+                 detail: L("For idevice, the library SideInstaller talks to your iPhone through. None of this exists without it."),
+                 urlString: "https://github.com/jkcoxson/idevice")
+        AboutRow(systemImage: "ladybug",
+                 title: "Vexon",
+                 detail: L("For the support, and for spotting the bugs that got fixed because of it."))
+        AboutRow(systemImage: "character.bubble",
+                 title: "so-5699",
+                 detail: L("For the Japanese translation."),
+                 urlString: "https://github.com/so-5699")
+        AboutRow(systemImage: "character.bubble",
+                 title: "kes158",
+                 detail: L("For the Korean translation."),
+                 urlString: "https://github.com/kes158")
+        AboutRow(systemImage: "character.bubble",
+                 title: "Mr3242-Scripter",
+                 detail: L("For the Turkish translation."),
+                 urlString: "https://github.com/Mr3242-Scripter")
     }
 
     // MARK: Built with
 
+    @ViewBuilder
     private var builtWith: some View {
-        PanelCard {
-            VStack(alignment: .leading, spacing: 16) {
-                sectionTitle(L("Built with"), systemImage: "shippingbox")
-                Text(L("The open source work this app is built on:"))
-                    .font(.footnote)
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                AboutRow(systemImage: "iphone.gen3",
-                         title: "idevice",
-                         detail: L("Pairing, the tunnel and the install itself. By jkcoxson, MIT."),
-                         urlString: "https://github.com/jkcoxson/idevice")
-                AboutRow(systemImage: "signature",
-                         title: "isideload",
-                         detail: L("Apple ID sign in, certificates and signing on the device. By nab138, MIT."),
-                         urlString: "https://github.com/nab138/isideload")
-                AboutRow(systemImage: "checkmark.seal",
-                         title: "apple-codesign-quick",
-                         detail: L("The code signer isideload uses for each app. By Dadoum, LGPL-2.1."),
-                         urlString: "https://github.com/Dadoum/apple-crates")
-                AboutRow(systemImage: "shippingbox",
-                         title: "SideStore",
-                         detail: L("The sideloading app this installs for you."),
-                         urlString: "https://github.com/SideStore/SideStore")
-                AboutRow(systemImage: "square.stack.3d.up",
-                         title: "LiveContainer",
-                         detail: L("Runs sideloaded apps without spending an app slot on each one."),
-                         urlString: "https://github.com/LiveContainer/LiveContainer")
-                AboutRow(systemImage: "gamecontroller",
-                         title: "Madeira",
-                         detail: L("Runs Windows PC games on your iPhone. By Will Faust, GPL-3.0."),
-                         urlString: "https://github.com/willfaust/Madeira")
-                AboutRow(systemImage: "externaldrive",
-                         title: "DeveloperDiskImage",
-                         detail: L("The developer disk image location spoofing mounts. Mirrored by doronz88."),
-                         urlString: "https://github.com/doronz88/DeveloperDiskImage")
-            }
-        }
+        Text(L("The open source work this app is built on:"))
+            .font(.footnote)
+            .foregroundStyle(Theme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        AboutRow(systemImage: "iphone.gen3",
+                 title: "idevice",
+                 detail: L("Pairing, the tunnel and the install itself. By jkcoxson, MIT."),
+                 urlString: "https://github.com/jkcoxson/idevice")
+        AboutRow(systemImage: "signature",
+                 title: "isideload",
+                 detail: L("Apple ID sign in, certificates and signing on the device. By nab138, MIT."),
+                 urlString: "https://github.com/nab138/isideload")
+        AboutRow(systemImage: "checkmark.seal",
+                 title: "apple-codesign-quick",
+                 detail: L("The code signer isideload uses for each app. By Dadoum, LGPL-2.1."),
+                 urlString: "https://github.com/Dadoum/apple-crates")
+        AboutRow(systemImage: "shippingbox",
+                 title: "SideStore",
+                 detail: L("The sideloading app this installs for you."),
+                 urlString: "https://github.com/SideStore/SideStore")
+        AboutRow(systemImage: "square.stack.3d.up",
+                 title: "LiveContainer",
+                 detail: L("Runs sideloaded apps without spending an app slot on each one."),
+                 urlString: "https://github.com/LiveContainer/LiveContainer")
+        AboutRow(systemImage: "gamecontroller",
+                 title: "Madeira",
+                 detail: L("Runs Windows PC games on your iPhone. By Will Faust, GPL-3.0."),
+                 urlString: "https://github.com/willfaust/Madeira")
+        AboutRow(systemImage: "externaldrive",
+                 title: "DeveloperDiskImage",
+                 detail: L("The developer disk image location spoofing mounts. Mirrored by doronz88."),
+                 urlString: "https://github.com/doronz88/DeveloperDiskImage")
     }
 
-    // MARK: Helpers
 
-    private func sectionTitle(_ title: String, systemImage: String) -> some View {
-        SectionTitle(title: title, systemImage: systemImage)
-    }
 }
 
 // MARK: - Row

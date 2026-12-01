@@ -230,7 +230,10 @@ final class MobileDataMode {
             setPrompt(.connecting)
             return true
         }
-        try await ensureAccepted(action)
+        if try await ensureAccepted(action) == false {
+            leaveForWiFi()
+            return true
+        }
         action.airplaneRequests += 1
         let started = Date()
         log(again ? "the tunnel kept for \(action.feature.rawValue) has closed; asking for Airplane Mode again."
@@ -329,21 +332,27 @@ final class MobileDataMode {
 
     // MARK: Asking
 
-    private func ensureAccepted(_ action: MobileDataActionContext) async throws {
+    /// False when Wi-Fi came back while waiting, so the caller can dial again.
+    private func ensureAccepted(_ action: MobileDataActionContext) async throws -> Bool {
         switch action.accepted {
         case true?:
-            return
+            return true
         case false?:
             throw Self.declined
         case nil:
             log("offered for \(action.feature.rawValue) (\(NetworkStatus.links().summary)).")
             offerAnswer = nil
-            let yes = try await withPrompt(.offer) { () -> Bool in
+            let answer = try await withPrompt(.offer) { () -> Bool? in
                 while true {
                     try checkCancelled()
+                    if NetworkStatus.links().wifi { return nil }
                     if let answer = offerAnswer { return answer }
-                    try await Task.sleep(for: .milliseconds(150))
+                    try await Task.sleep(for: .milliseconds(400))
                 }
+            }
+            guard let yes = answer else {
+                log("Wi-Fi came on while waiting for the cellular recovery choice. Retrying the pairing connection.")
+                return false
             }
             action.accepted = yes
             guard yes else {
@@ -353,6 +362,7 @@ final class MobileDataMode {
             log("accepted for \(action.feature.rawValue).")
             isOn = true
             DeviceConnection.keepsOpenTunnel = true
+            return true
         }
     }
 

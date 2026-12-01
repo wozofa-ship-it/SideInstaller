@@ -5838,8 +5838,14 @@ final class Engine {
 
         try Task.checkCancellation()
         let previouslyOpened = (MobileDataAction.current?.tunnelsOpened ?? 0) > 0
-        guard try await mode.prepareNewTunnel(again: previouslyOpened) else { throw mobileRefusal }
-        return try await dial(quick: false)
+        if try await mode.prepareNewTunnel(again: previouslyOpened) {
+            return try await dial(quick: false)
+        }
+        if NetworkStatus.links().wifi {
+            log("Wi-Fi became available after the cellular pairing refusal. Retrying once.")
+            return try await dial(quick: false)
+        }
+        throw mobileRefusal
     }
 
     /// Write the resolved pairing file into `target`'s Documents, verifying
