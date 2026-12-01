@@ -18,6 +18,8 @@ pub enum InstallationProxyError {
     OperationFailed(String),
     #[error("malformed package archive: {0}")]
     MalformedPackageArchive(#[from] async_zip::error::ZipError),
+    #[error("installation proxy did not report a status within 120 seconds")]
+    StatusTimeout,
 }
 
 impl InstallationProxyError {
@@ -25,6 +27,7 @@ impl InstallationProxyError {
         match self {
             Self::OperationFailed(_) => 1,
             Self::MalformedPackageArchive(_) => 2,
+            Self::StatusTimeout => 3,
         }
     }
 }
@@ -424,10 +427,20 @@ impl InstallationProxyClient {
         S: Clone,
     {
         loop {
-            let mut res = self.idevice.read_plist().await?;
+            let mut res = crate::time::timeout(
+                std::time::Duration::from_secs(120),
+                self.idevice.read_plist(),
+            )
+            .await
+            .map_err(|_| InstallationProxyError::StatusTimeout)??;
 
-            if let Some(e) = res.remove("ErrorDescription").and_then(|x| x.into_string()) {
-                return Err(InstallationProxyError::OperationFailed(e.to_string()).into());
+            if let Some(error) = res
+                .remove("ErrorDescription")
+                .and_then(|value| value.into_string())
+                .filter(|text| !text.is_empty())
+                .or_else(|| res.remove("Error").and_then(|value| value.into_string()))
+            {
+                return Err(InstallationProxyError::OperationFailed(error).into());
             }
 
             if let Some(c) = res
@@ -463,6 +476,30 @@ impl crate::RsdService for InstallationProxyClient {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
+
+    #[tokio::test]
+    async fn install_reports_error_without_a_description() {
+        let (client, mut server) = duplex(4096);
+        let mut client = InstallationProxyClient::new(Idevice::new(Box::new(client), "test"));
+        let mut response = Vec::new();
+        crate::plist!({ "Error": "ApplicationVerificationFailed" })
+            .to_writer_xml(&mut response)
+            .unwrap();
+        server.write_u32(response.len() as u32).await.unwrap();
+        server.write_all(&response).await.unwrap();
+
+        let result = crate::time::timeout(
+            std::time::Duration::from_secs(1),
+            client.install("/PublicStaging/test.app", None),
+        )
+        .await
+        .expect("An error response should end the install immediately");
+        assert!(matches!(
+            result,
+            Err(IdeviceError::InstallationProxy(InstallationProxyError::OperationFailed(message)))
+                if message == "ApplicationVerificationFailed"
+        ));
+    }
 
     #[tokio::test]
     async fn lookup_rejects_an_oversized_frame_before_reading_the_body() {

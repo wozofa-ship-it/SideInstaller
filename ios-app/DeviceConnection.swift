@@ -1470,9 +1470,16 @@ final class DeviceConnection {
 
         let installStart = Date()
         Engine.shared.log("Submitting install request to iOS.")
-        try remoteRoot.withCString { p in
-            try check(installation_proxy_install_with_callback(ip, p, options, installProgressCb, nil),
-                      "installation_proxy install failed")
+        do {
+            try remoteRoot.withCString { p in
+                try check(installation_proxy_install_with_callback(ip, p, options, installProgressCb, nil),
+                          "installation_proxy install failed")
+            }
+        } catch let error as FFIError where error.code == 107 && error.subCode == 3 {
+            Engine.shared.log("Install confirmation timed out after submission: \(error)")
+            throw EngineError.message(L("iOS stopped reporting install progress. Check whether the app was installed before trying again."))
+        } catch let error as FFIError where error.code == 107 && error.subCode == 1 {
+            throw EngineError.message(L("iOS rejected the installation: %@", error.message))
         }
         Engine.shared.log(String(format: "installd finished in %.2f s.", Date().timeIntervalSince(installStart)))
     }

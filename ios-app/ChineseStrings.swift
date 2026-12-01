@@ -181,6 +181,8 @@ let chineseStrings: [String: String] = [
         "SideInstaller %@ 已发布 —— 你当前使用的是 %@。",
     "Preview build. This check covers stable releases only.": "当前是测试构建，此处仅检查正式版更新。",
     "The pairing connection could not be opened over cellular.": "蜂窝网络下未能建立配对连接。",
+    "iOS stopped reporting install progress. Check whether the app was installed before trying again.": "iOS 已停止回报安装进度。请先确认应用是否已安装，再决定是否重试。",
+    "iOS rejected the installation: %@": "iOS 拒绝安装：%@",
     "Get the latest version": "获取最新版本",
     "Release": "渠道",
     "Reinstall": "重新安装",
