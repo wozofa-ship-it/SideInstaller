@@ -514,7 +514,7 @@ struct FilesTabView: View {
                               expanded: Binding<Bool>,
                               renewalByPath: [String: RenewalSourceEntry],
                               renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
-        let isExpanded = expanded.wrappedValue || !fileSearchText.isEmpty
+        let isExpanded = !items.isEmpty && (expanded.wrappedValue || !fileSearchText.isEmpty)
         return Section {
             Button {
                 expanded.wrappedValue.toggle()
@@ -532,6 +532,7 @@ struct FilesTabView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(items.isEmpty)
             if isExpanded {
                 ForEach(items) { item in
                     fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
@@ -1131,10 +1132,6 @@ struct FilesTabView: View {
             }
             .navigationTitle(L("文件列表"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color(red: 20 / 255, green: 88 / 255, blue: 168 / 255),
-                               for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
             // UI-2(b)：失败统一走顶部 alert——opMessage 一变、且本次是失败
             // （opFailed == true），就把文案写到 opErrorMessage 里；
             // 成功路径不触发（opFailed 为 false），静默。
@@ -1147,7 +1144,6 @@ struct FilesTabView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { showImporter = true } label: {
                         Image(systemName: "plus")
-                            .foregroundStyle(.white)
                     }
                     .accessibilityLabel(L("导入文件"))
                 }
@@ -1377,6 +1373,7 @@ struct FilesTabView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(12)
         .refreshable { refreshFiles() }
     }
 
@@ -1482,26 +1479,13 @@ struct FilesTabView: View {
                 // （搜到名字本身时仍可搜出，见 visibleRootFiles）。
                 let otherFiles = visibleRootFiles(sortedFiles(matching(partition.others).filter { fileTypeMatches($0) }))
                 let systemFilesShown = sortedFiles(matching(partition.systemFiles).filter { fileTypeMatches($0) })
-                // F-2 (0.9.189)：文件夹从“其他文件”里拆出来单独成组（默认
-                // 折叠，见 foldersGroup）——60×60 蓝图标与 IPA 真图同尺寸
-                // 并排太抢；组内行仍复用 fileRow，行为一字不动。
-                let otherFolders = otherFiles.filter { $0.isDirectory }
-                let otherNonFolders = otherFiles.filter { !$0.isDirectory }
-                if !otherNonFolders.isEmpty {
-                    Section {
-                        ForEach(otherNonFolders) { item in
-                            fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
-                        }
-                    } header: {
-                        Text(L("其他文件"))
-                    }
-                }
-                if !otherFolders.isEmpty {
-                    foldersGroup(items: otherFolders,
+                if fileSearchText.isEmpty || !otherFiles.isEmpty {
+                    let folders = otherFiles.filter { $0.isDirectory }
+                    let documents = otherFiles.filter { !$0.isDirectory }
+                    foldersGroup(items: folders + documents,
                                  expanded: $foldersExpanded,
                                  renewalByPath: renewalByPath,
                                  renewalByBundleID: renewalByBundleID)
-                        .cascadeItem(4)
                 }
                 if !systemFilesShown.isEmpty {
                     systemFilesGroup(items: systemFilesShown,
@@ -1750,7 +1734,6 @@ struct FilesTabView: View {
                 .font(.title3)
                 // 参考图：顶栏是蓝的，菜单标得是白色（原来 Theme.accent
                 // 的蓝在蓝底上看不清）。
-                .foregroundStyle(.white)
         }
     }
 
@@ -1878,8 +1861,8 @@ struct FilesTabView: View {
         guard fileTab == .unsigned else { return ids }
         let otherFiles = visibleRootFiles(sortedFiles(matching(partition.others).filter { fileTypeMatches($0) }))
         let foldersExpandedNow = foldersExpanded || !fileSearchText.isEmpty
-        for item in otherFiles where !item.isDirectory || foldersExpandedNow {
-            ids.insert(item.id)
+        if foldersExpandedNow {
+            ids.formUnion(otherFiles.map { $0.id })
         }
         if systemFilesExpanded || !fileSearchText.isEmpty {
             for item in sortedFiles(matching(partition.systemFiles).filter { fileTypeMatches($0) }) {
@@ -2064,20 +2047,21 @@ struct FilesTabView: View {
     }
 
     private var emptyIPAState: some View {
-        ContentUnavailableView {
-            Label(fileTab == .unsigned ? L("还没有未签名的 IPA。") : L("还没有已签名的 IPA。"),
-                  systemImage: fileTab == .unsigned ? "doc.badge.plus" : "checkmark.seal")
-        } description: {
-            EmptyView()
-        } actions: {
+        HStack(spacing: 12) {
+            Image(systemName: fileTab == .unsigned ? "doc.badge.plus" : "checkmark.seal")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(fileTab == .unsigned ? L("还没有未签名的 IPA。") : L("还没有已签名的 IPA。"))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
             if fileTab == .unsigned {
-                Button { showImporter = true } label: {
-                    Label(L("导入文件"), systemImage: "plus")
-                }
-                .buttonStyle(.borderedProminent)
+                Button(L("导入文件")) { showImporter = true }
+                    .buttonStyle(.borderless)
+                    .font(.subheadline.weight(.semibold))
             }
         }
-        .listRowBackground(Color.clear)
+        .padding(.vertical, 4)
     }
 
     /// 轻松签文件列表式第二行：文件夹是“n 项”，文件是“大小  时间”。
