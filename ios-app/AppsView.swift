@@ -537,6 +537,10 @@ final class SideloadedAppsManager: ObservableObject {
     /// await it instead of polling `isWorking` (A-4, SIDE-33).
     var inFlightLoadTask: Task<Void, Never>? { loadTask }
 
+    func cancelLoadForInstall() {
+        loadTask?.cancel()
+    }
+
     /// What went wrong last, as a popup `RootView` stacks over the app.
     var popups: [ToolPopup] { lastError.map { [.error($0)] } ?? [] }
 
@@ -578,7 +582,7 @@ final class SideloadedAppsManager: ObservableObject {
     /// the Task instead of polling `isWorking` (A-5, SIDE-32).
     @discardableResult
     func load(quiet: Bool = false) -> Task<Void, Never>? {
-        guard !isWorking, !isRefreshing else { return nil }
+        guard !engine.isRunning, !isWorking, !isRefreshing else { return nil }
         isWorking = true
         if !quiet { lastError = nil }
         if !quiet { engine.log("=== Sideloaded apps: reading the device ===") }

@@ -3760,6 +3760,7 @@ final class Engine {
         // 原先这句在 isRunning = true 之后，现并入统一 mint 点）。
         installSessionID = UUID()
         isRunning = true
+        SideloadedAppsManager.shared.cancelLoadForInstall()
         // B4 (0.9.158): this run installs an already-signed IPA and never
         // signs in — the history records the enterprise profile's name,
         // not the Apple ID from Settings.
@@ -5819,7 +5820,8 @@ final class Engine {
         }
 
         try Task.checkCancellation()
-        guard try await mode.prepareNewTunnel(again: true) else { throw mobileRefusal }
+        let previouslyOpened = (MobileDataAction.current?.tunnelsOpened ?? 0) > 0
+        guard try await mode.prepareNewTunnel(again: previouslyOpened) else { throw mobileRefusal }
         return try await dial(quick: false)
     }
 

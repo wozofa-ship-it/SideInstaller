@@ -466,7 +466,10 @@ final class DeviceConnection {
                 // Re-probes every 2 s until it answers or 30 s pass; anything
                 // other than a refusal ends the wait, and the dial below still
                 // says why when the wait runs out.
-                if case .refused = probe.result, !probeWaitUsed, !quickProbe {
+                // On cellular, proceed to advertised-port discovery instead of
+                // holding the shared device queue on an already refused port.
+                if case .refused = probe.result, !probeWaitUsed, !quickProbe,
+                   !NetworkStatus.links().mobileDataOnly {
                     probeWaitUsed = true
                     Engine.shared.log("Port \(port) refused the first probe — waiting up to \(Int(Self.pairingProbeWaitSeconds)) s for this iPhone's pairing listener to come up …")
                     onListenerProbeWait?(true)
