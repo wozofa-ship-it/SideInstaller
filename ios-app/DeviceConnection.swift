@@ -1422,40 +1422,45 @@ final class DeviceConnection {
 
     // MARK: Install (AFC upload to /PublicStaging + installation_proxy)
 
-    /// Upload a signed `.app` bundle to /PublicStaging and install it over RSD.
-    ///
-    /// With `prestaged`, the files signing left unchanged are already there and
-    /// only the rest is sent. Should that install fail, the whole bundle is
-    /// uploaded and installed once more — unless installd refused the app for
-    /// the free account's app limit, which a second upload wouldn't change.
-    func installSignedApp(bundlePath: String, prestaged: PrestagedBundle? = nil) throws {
-        let remoteRoot = "/PublicStaging/\((bundlePath as NSString).lastPathComponent)"
-        guard let prestaged, prestaged.remoteRoot == remoteRoot else {
-            return try uploadAndInstall(bundlePath, to: remoteRoot, prestaged: nil)
-        }
-        do {
-            try uploadAndInstall(bundlePath, to: remoteRoot, prestaged: prestaged)
-        } catch where !Engine.isAppLimitError(String(describing: error)) {
-            Engine.shared.log("⚠️ Install with the files staged ahead of signing failed (\(error)). Uploading the whole app and installing again …")
-            try uploadAndInstall(bundlePath, to: remoteRoot, prestaged: nil)
-        }
+    /// An error while staging the bundle or opening the install service,
+    /// before iOS receives the install request.
+    struct InstallPreparationError: LocalizedError, CustomStringConvertible {
+        let underlying: Error
+        var description: String { String(describing: underlying) }
+        var errorDescription: String? { userFacingErrorMessage(underlying) }
     }
 
-    private func uploadAndInstall(_ bundlePath: String, to remoteRoot: String,
-                                  prestaged: PrestagedBundle?) throws {
-        guard let adapter, let handshake else { throw fail("not connected") }
+    /// Uploads a signed bundle, reusing verified staged files when available,
+    /// then submits a single install request over RSD.
+    func installSignedApp(bundlePath: String, prestaged: PrestagedBundle? = nil) throws {
+        let remoteRoot = "/PublicStaging/\((bundlePath as NSString).lastPathComponent)"
+        let ip: OpaquePointer
+        do {
+            guard let adapter, let handshake else { throw fail("not connected") }
+            let uploadStart = Date()
+            let uploaded: UploadTotals
+            if let prestaged, prestaged.remoteRoot == remoteRoot {
+                do {
+                    uploaded = try uploadBundle(bundlePath, to: remoteRoot, prestaged: prestaged)
+                } catch {
+                    Engine.shared.log("Staged upload failed (\(error)); uploading the entire signed bundle.")
+                    uploaded = try uploadBundle(bundlePath, to: remoteRoot, prestaged: nil)
+                }
+            } else {
+                uploaded = try uploadBundle(bundlePath, to: remoteRoot, prestaged: nil)
+            }
+            Engine.shared.log(String(format: "Uploaded %d files (%.1f MB) in %.2f s; reused %d.",
+                                     uploaded.files, Double(uploaded.bytes) / 1_048_576,
+                                     Date().timeIntervalSince(uploadStart), uploaded.reused))
 
-        let uploadStart = Date()
-        let uploaded = try uploadBundle(bundlePath, to: remoteRoot, prestaged: prestaged)
-        let reusedNote = prestaged == nil ? "" : String(format: "; %d unchanged files were staged ahead", uploaded.reused)
-        Engine.shared.log(String(format: "Uploaded %d files (%.1f MB) in %.2f s%@.",
-                                 uploaded.files, Double(uploaded.bytes) / 1_048_576,
-                                 Date().timeIntervalSince(uploadStart), reusedNote))
-
-        var ip: OpaquePointer?
-        try check(installation_proxy_connect_rsd(adapter, handshake, &ip),
-                  "installation_proxy_connect_rsd failed")
-        guard let ip else { throw fail("installation_proxy client was null") }
+            var proxy: OpaquePointer?
+            try check(installation_proxy_connect_rsd(adapter, handshake, &proxy),
+                      "installation_proxy_connect_rsd failed")
+            guard let proxy else { throw fail("installation_proxy client was null") }
+            ip = proxy
+        } catch {
+            throw InstallPreparationError(underlying: error)
+        }
         defer { installation_proxy_client_free(ip) }
 
         guard let options = developerInstallOptions() else {
@@ -1464,6 +1469,7 @@ final class DeviceConnection {
         defer { plist_free(options) }
 
         let installStart = Date()
+        Engine.shared.log("Submitting install request to iOS.")
         try remoteRoot.withCString { p in
             try check(installation_proxy_install_with_callback(ip, p, options, installProgressCb, nil),
                       "installation_proxy install failed")

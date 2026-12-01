@@ -4031,17 +4031,31 @@ final class Engine {
         installProgress = 0
         let ip = deviceHost
         let path = pairingFilePath ?? PairingController.pairingFilePath()
-        do {
-            // iOS drops the idle tunnel during sign-in and signing, and
-            // `isConnected` doesn't detect it, so reconnect first. Mobile Data
-            // Mode reuses the tunnel it kept while that still answers.
-            log("Refreshing device link before install (tunnel was idle during sign-in/download/sign) …")
-            try await openDeviceLink { quick in try self.connection.connect(deviceIP: ip, pairingFilePath: path, quickProbe: quick) }
+        func sendInstall(using staged: DeviceConnection.PrestagedBundle?) async throws {
+            try await InstallActivity.shared.waitForExecutionTime()
+            try await openDeviceLink { quick in
+                try self.connection.connect(deviceIP: ip, pairingFilePath: path, quickProbe: quick)
+            }
             try await onDeviceQueue {
-                guard self.connection.isConnected else { throw EngineError.message(L("Device link dropped — reconnect.")) }
-                self.log("Installing signed bundle via AFC + installation_proxy …")
-                try self.connection.installSignedApp(bundlePath: bundle, prestaged: prestaged)
+                self.log("Preparing signed bundle via AFC + installation_proxy …")
+                try self.connection.installSignedApp(bundlePath: bundle, prestaged: staged)
                 self.log("Install request completed.")
+            }
+        }
+
+        do {
+            do {
+                try await sendInstall(using: prestaged)
+            } catch let preparation as DeviceConnection.InstallPreparationError {
+                try Task.checkCancellation()
+                let linkAlive = try await onDeviceQueue { self.connection.tunnelAnswers() }
+                guard !linkAlive else { throw preparation.underlying }
+                log("Install preparation lost the device link before submission (\(short(preparation.underlying))). Reconnecting and retrying once.")
+                do {
+                    try await sendInstall(using: nil)
+                } catch let retry as DeviceConnection.InstallPreparationError {
+                    throw retry.underlying
+                }
             }
         } catch where Self.isAppLimitError(String(describing: error)) {
             log("installd refused the app: \(error)")
