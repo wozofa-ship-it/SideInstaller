@@ -541,6 +541,15 @@ final class InstallActivity {
         taskID = nil
         stoppedTaskHold?.cancel()
         stoppedTaskHold = nil
+        if #available(iOS 26.0, *), let continued = expired as? BGContinuedProcessingTask {
+            if running {
+                continued.updateTitle(L("Background execution ended"),
+                                      subtitle: L("Open SideInstaller to check the install."))
+            } else {
+                let last = stoppedState()
+                continued.updateTitle(last.title, subtitle: last.detail)
+            }
+        }
         expired.setTaskCompleted(success: false)
         guard running else { return }
         Engine.shared.log("Background task: continued processing ended — keeping the current install session.")
@@ -587,9 +596,9 @@ final class InstallActivity {
             task.progress.completedUnitCount = task.progress.totalUnitCount
         case .stopped:
             let last = stoppedState()
-            if task.title != last.title { task.updateTitle(last.title, subtitle: last.detail) }
+            task.updateTitle(last.title, subtitle: last.detail)
         case .cancelled:
-            break
+            task.updateTitle(L("Install cancelled"), subtitle: buildName)
         }
         task.setTaskCompleted(success: outcome == .installed)
         if self.task === task { self.task = nil }

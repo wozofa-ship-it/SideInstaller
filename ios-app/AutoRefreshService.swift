@@ -190,14 +190,15 @@ final class AutoRefreshService {
         }
 
         // 读一次设备清单（安静模式，失败就等下一轮）。
-        let failedBefore = manager.lastLoadFailed
+        let inventoryBefore = manager.lastRefreshed
         // A-4（SIDE-33）：load 起的那只 Task（没起跑时等那只在途的）
         // 与 20 秒 sleep 竞速，先到者恢复 continuation；load 的
         // Task<Void, Never>.value 不响应取消，task group 限不住时限，
         // 改用单次恢复守卫的 continuation 竞速，落败的 helper 空转
         // 结束、无害。两只都没有（正刷续签、load 起不来）时直接往下
         // 走判定，与旧的“isWorking 为假即跳出”同义。
-        let loadTask = manager.load(quiet: true) ?? manager.inFlightLoadTask
+        let ownedLoad = manager.load(quiet: true)
+        let loadTask = ownedLoad ?? manager.inFlightLoadTask
         var loadTimedOut = false
         if let loadTask {
             // B-3 (0.9.162): S1 (0.9.159) 同款 — a bare continuation never
@@ -232,20 +233,19 @@ final class AutoRefreshService {
                 gate.resumeStored(returning: false)
             }
             loadTimedOut = !finished
+            if loadTimedOut { ownedLoad?.cancel() }
         }
-        guard !Task.isCancelled, isEnabled, !manager.isRefreshing else { return false }
+        guard !Task.isCancelled, isEnabled, !manager.isRefreshing,
+              !engine.isRunning, !engine.batchUpdateRunning else { return false }
         if loadTimedOut {
             engine.log("Auto refresh: device list still loading after 20s, skipping this round.")
             return false
         }
-        // C5：本轮读设备失败时不用旧清单做决策——旧的到期天数可能已变，
-        // 对已删 App 发起续签只会白跑一趟。成功加载会清掉失败标记，
-        // 标记与调用前不同，就是本轮刚失败；旧标记原样不动不算。
-        if let failed = manager.lastLoadFailed, failed != failedBefore {
-            engine.log("Auto refresh: device list failed to load (\(manager.lastLoadError ?? "unknown")), skipping this round.")
+        guard manager.hasLoaded, manager.lastRefreshed != inventoryBefore,
+              manager.lastLoadFailed == nil else {
+            engine.log("Auto refresh: no fresh device inventory (\(manager.lastLoadError ?? "unavailable")); skipping this round.")
             return false
         }
-        guard manager.hasLoaded else { return false }
 
         // C26：去重戳只在检查真正跑起来后才盖——盖在入口处会让隧道不通/
         // 清单失败的一轮也吃掉 10 分钟窗口（对照：lastRoundKey 在 :163
@@ -269,7 +269,7 @@ final class AutoRefreshService {
         // 最短间隔：上一轮自动续签在 6 小时内就不重复跑。
         let now = Date().timeIntervalSince1970
         let last = UserDefaults.standard.double(forKey: Self.lastRoundKey)
-        let interval = lastRoundSucceeded == false ? Double(Self.checkInterval) / 1_000_000_000 : Self.minRoundInterval
+        let interval = lastRoundSucceeded != true ? Double(Self.checkInterval) / 1_000_000_000 : Self.minRoundInterval
         guard now - last >= interval else { return true }
 
         engine.log("Auto refresh: \(dueIDs.count) app(s) due within 3 days; refreshing.")

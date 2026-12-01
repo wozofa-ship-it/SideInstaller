@@ -540,11 +540,18 @@ struct EnterpriseCertView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             signGroup(title: L("证书密码")) {
-                SecureField(L("证书密码"), text: $password)
-                    .textFieldStyle(.plain).fieldBackground()
-                    .onChange(of: password) { _, newValue in
-                        EnterpriseCertStore.password = newValue
+                SecureField(L("证书密码"), text: Binding(
+                    get: { password },
+                    set: { newValue in
+                        guard EnterpriseCertStore.setPassword(newValue, forProfileID: activeProfileID) else {
+                            refreshCertState()
+                            return
+                        }
+                        password = newValue
+                        certPasswordError = nil
                     }
+                ))
+                    .textFieldStyle(.plain).fieldBackground()
                     .onSubmit {
                         // 密码输完回车才刷新证书信息：每敲一下都解一次 p12 没必要。
                         refreshCertState()
@@ -864,12 +871,13 @@ struct EnterpriseCertView: View {
         guard fingerprint != certParsedFingerprint || storePassword != certParsedPassword else { return }
         certParseTask = Task.detached(priority: .userInitiated) {
             let provision = EnterpriseCertStore.provisionInfo
-            let cert = EnterpriseCertStore.certInfo
+            let cert: EnterpriseCertStore.CertInfo?
             let credentialError: String?
             do {
-                _ = try EnterpriseCertStore.identityDERs()
+                cert = try EnterpriseCertStore.validatedCertInfo()
                 credentialError = nil
             } catch {
+                cert = nil
                 credentialError = error.localizedDescription
             }
             var expirations: [UUID: Date] = [:]

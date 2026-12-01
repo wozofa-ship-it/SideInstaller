@@ -188,6 +188,7 @@ let chineseStrings: [String: String] = [
     "Connect to Wi-Fi or briefly turn on Airplane Mode to establish the pairing connection.": "请连接 Wi‑Fi，或短暂开启飞行模式以建立配对连接。",
     "Return to SideInstaller to retry signing when the network is available.": "返回 SideInstaller，网络恢复后会重试签名。",
     "Choose a search result": "选择地点",
+    "No result recorded": "尚无结果记录",
     "Get the latest version": "获取最新版本",
     "Release": "渠道",
     "Reinstall": "重新安装",
@@ -210,6 +211,9 @@ let chineseStrings: [String: String] = [
     "Type this into the prompt in Settings.":
         "将它输入到 设置 中的提示框内。",
     "Install stopped": "安装已停止",
+    "Install cancelled": "安装已取消",
+    "Open SideInstaller to check the install.": "打开 SideInstaller 查看安装状态。",
+    "Background execution ended": "后台执行已结束",
     "Close": "关闭",
     "Yes": "是",
     "No": "否",

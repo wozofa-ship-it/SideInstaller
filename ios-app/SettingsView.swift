@@ -833,6 +833,9 @@ struct SettingsView: View {
                         Label(succeeded ? L("Succeeded") : L("Failed"),
                               systemImage: succeeded ? "checkmark.circle" : "exclamationmark.circle")
                             .foregroundStyle(succeeded ? Theme.positive : Theme.negative)
+                    } else if AutoRefreshService.shared.lastRoundDate != nil {
+                        Text(L("No result recorded"))
+                            .foregroundStyle(Theme.muted)
                     }
                 }
             }

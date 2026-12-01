@@ -331,6 +331,15 @@ enum EnterpriseCertStore {
         return all.first
     }
 
+    /// An editor may still be visible when a different certificate is imported.
+    static func setPassword(_ value: String, forProfileID expectedID: UUID?) -> Bool {
+        credentialLock.lock()
+        defer { credentialLock.unlock() }
+        guard activeProfile()?.id == expectedID else { return false }
+        password = value
+        return true
+    }
+
     static func setActiveProfile(_ profile: EnterpriseCertProfile) {
         credentialLock.lock()
         defer { credentialLock.unlock() }
@@ -349,6 +358,7 @@ enum EnterpriseCertStore {
     static func importProfile(p12: URL, provision: URL, p12Password: String) throws -> EnterpriseCertProfile {
         let p12Data = try readCredential(p12)
         let provisionData = try readProvisionForImport(provision)
+        let importedCertName = certName(p12Data: p12Data, password: p12Password)
         credentialLock.lock()
         defer { credentialLock.unlock() }
         migrateIfNeeded()
@@ -363,8 +373,8 @@ enum EnterpriseCertStore {
             throw error
         }
         var name = ""
-        if let certName = certName(p12Data: p12Data, password: p12Password), !certName.isEmpty {
-            name = certName
+        if let importedCertName {
+            name = importedCertName
         } else if let pname = provisionInfo(at: pdir.appendingPathComponent("profile.mobileprovision"))?.name, !pname.isEmpty {
             name = pname
         } else {
@@ -548,24 +558,10 @@ enum EnterpriseCertStore {
     }
 
     private static func identityDERs(at url: URL, passphrase: String) throws -> (cert: Data, key: Data) {
-        let data = try readCredential(url)
-        var items: CFArray?
-        let options: [String: Any] = [kSecImportExportPassphrase as String: passphrase]
-        let status = SecPKCS12Import(data as CFData, options as CFDictionary, &items)
-        guard status == errSecSuccess,
-              let array = items as? [[String: Any]],
-              let first = array.first,
-              let rawIdentity = first[kSecImportItemIdentity as String] else {
-            throw EngineError.message(L("证书解不开——密码不对，或者 .p12 文件有问题。"))
-        }
-        // B-cand-4 (0.9.155): 同 certName——as? SecIdentity 编译器直接
-        // 报错（条件转换恒成功）；先验 typeID 再硬转，类型不对时报
-        // 证书解不开，不 trap。
-        guard let rawObject = rawIdentity as? AnyObject,
-              CFGetTypeID(rawObject) == SecIdentityGetTypeID() else {
-            throw EngineError.message(L("证书解不开——密码不对，或者 .p12 文件有问题。"))
-        }
-        let identity = unsafeBitCast(rawObject, to: SecIdentity.self)
+        try identityDERs(from: identity(at: url, passphrase: passphrase))
+    }
+
+    private static func identityDERs(from identity: SecIdentity) throws -> (cert: Data, key: Data) {
         var certRef: SecCertificate?
         guard SecIdentityCopyCertificate(identity, &certRef) == errSecSuccess, let cert = certRef else {
             throw EngineError.message(L("证书读取失败。"))
@@ -585,6 +581,10 @@ enum EnterpriseCertStore {
     /// 不经过 DER 来回倒（私钥是 RSA 还是 EC 都不用猜）。
     static func identity() throws -> SecIdentity {
         let (url, passphrase) = credentialSelection()
+        return try identity(at: url, passphrase: passphrase)
+    }
+
+    private static func identity(at url: URL, passphrase: String) throws -> SecIdentity {
         let data = try readCredential(url)
         var items: CFArray?
         let options: [String: Any] = [kSecImportExportPassphrase as String: passphrase]
@@ -617,6 +617,21 @@ enum EnterpriseCertStore {
     struct CertInfo {
         let name: String
         let expiration: Date?
+    }
+
+    /// Validate the selected identity and read its display metadata with one import.
+    static func validatedCertInfo() throws -> CertInfo {
+        let identity = try identity()
+        let material = try identityDERs(from: identity)
+        var certificate: SecCertificate?
+        guard SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess,
+              let certificate else {
+            throw EngineError.message(L("证书读取失败。"))
+        }
+        return CertInfo(
+            name: SecCertificateCopySubjectSummary(certificate) as String? ?? "",
+            expiration: X509Validity.notAfter(der: material.cert)
+        )
     }
 
     static var certInfo: CertInfo? {
