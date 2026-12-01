@@ -1880,6 +1880,7 @@ struct LocationView: View {
     @State private var target = CLLocationCoordinate2D(latitude: 37.3349, longitude: -122.0090)
     @State private var query = ""
     @State private var searchTask: Task<Void, Never>?
+    @State private var searchResults: [MKMapItem] = []
     /// The last search's match, so a stop added there takes its name.
     @State private var searchMatch: (name: String, coordinate: CLLocationCoordinate2D)?
     /// The crosshair's coordinate when Save was tapped, while the name prompt
@@ -1948,6 +1949,23 @@ struct LocationView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { settingsToolbarItem(isPresented: $showSettings) }
         .onDisappear { searchTask?.cancel() }
+        .onChange(of: query) { _, _ in
+            searchTask?.cancel()
+            searchResults = []
+        }
+        .confirmationDialog(L("Choose a search result"), isPresented: Binding(
+            get: { !searchResults.isEmpty },
+            set: { if !$0 { searchResults = [] } }
+        ), titleVisibility: .visible) {
+            ForEach(Array(searchResults.enumerated()), id: \.offset) { entry in
+                let item = entry.element
+                Button(item.name ?? LocationManager.format(coordinate(for: item))) {
+                    selectSearchMatch(item.name ?? query, coordinate: coordinate(for: item))
+                    searchResults = []
+                }
+            }
+            Button(L("Cancel"), role: .cancel) { searchResults = [] }
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showRouteImporter) {
             FileImporterRepresentableView(allowedContentTypes: UTType.routeFiles) { urls in
@@ -2265,14 +2283,14 @@ struct LocationView: View {
             do {
                 let response = try await MKLocalSearch(request: request).start()
                 guard !Task.isCancelled else { return }
-                if let match = response.mapItems.first {
-                    let coordinate: CLLocationCoordinate2D
-                    if #available(iOS 26.0, *) {
-                        coordinate = match.location.coordinate
-                    } else {
-                        coordinate = match.placemark.coordinate
-                    }
-                    selectSearchMatch(match.name ?? text, coordinate: coordinate)
+                let matches = Array(response.mapItems.prefix(5))
+                if matches.count > 1 {
+                    manager.lastError = nil
+                    searchResults = matches
+                    return
+                }
+                if let match = matches.first {
+                    selectSearchMatch(match.name ?? text, coordinate: coordinate(for: match))
                     return
                 }
             } catch {
@@ -2300,6 +2318,11 @@ struct LocationView: View {
                 }
             }
         }
+    }
+
+    private func coordinate(for item: MKMapItem) -> CLLocationCoordinate2D {
+        if #available(iOS 26.0, *) { return item.location.coordinate }
+        return item.placemark.coordinate
     }
 
     private func selectSearchMatch(_ name: String, coordinate: CLLocationCoordinate2D) {

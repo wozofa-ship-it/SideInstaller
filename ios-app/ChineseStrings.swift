@@ -187,6 +187,7 @@ let chineseStrings: [String: String] = [
     "Turn on Wi-Fi. SideInstaller will retry the same install automatically.": "打开 Wi‑Fi 后，SideInstaller 会自动继续这次安装。",
     "Connect to Wi-Fi or briefly turn on Airplane Mode to establish the pairing connection.": "请连接 Wi‑Fi，或短暂开启飞行模式以建立配对连接。",
     "Return to SideInstaller to retry signing when the network is available.": "返回 SideInstaller，网络恢复后会重试签名。",
+    "Choose a search result": "选择地点",
     "Get the latest version": "获取最新版本",
     "Release": "渠道",
     "Reinstall": "重新安装",

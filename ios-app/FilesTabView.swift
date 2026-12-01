@@ -238,7 +238,7 @@ struct FilesTabView: View {
     @State private var pendingMoveItem: LocalFileItem?
     @State private var pendingMoveDestDir = ""
     /// 批量删除待确认（工具栏“删除所选”点后先弹确认，带数量）。
-    @State private var pendingDeleteSelection = false
+    @State private var pendingDeleteSelection: Set<String> = []
     @State private var emptyFoldersToDelete: [LocalFileItem] = []
     /// F-1 (0.9.188)：清理重复待确认——(组数, 待删项, 真重复组数,
     /// 旧版本组数)，nil = 不弹；独立于 pendingDeleteSelection，不复用它的绑定。
@@ -708,6 +708,7 @@ struct FilesTabView: View {
     private func locateFile(_ item: LocalFileItem) {
         fileTab = (item.isIPA && item.isSigned) ? .signed : .unsigned
         currentDir = item.relativeDir
+        if currentDir.isEmpty, !item.isIPA { foldersExpanded = true }
         fileSearchText = ""
         fileTypeFilter = .all
         opMessage = L("已定位到：%@", item.relativeDir.isEmpty ? L("根目录") : item.relativeDir)
@@ -835,6 +836,7 @@ struct FilesTabView: View {
         let query = fileSearchText.lowercased()
         return items.filter {
             $0.name.lowercased().contains(query)
+                || (fileIPAInfo[$0.url.path]?.name.lowercased().contains(query) == true)
                 || (fileIPAInfo[$0.url.path]?.bundleID.lowercased().contains(query) == true)
         }
     }
@@ -1164,6 +1166,13 @@ struct FilesTabView: View {
         }
         // F-1 (0.9.159): an install that deleted its source IPA rescans
         // this list now, instead of waiting for the next time it's opened.
+        .onChange(of: currentDir) { _, _ in
+            foldersInDirExpanded = false
+            selection.removeAll()
+            selecting = false
+        }
+        .onChange(of: fileSearchText) { _, _ in selection.removeAll() }
+        .onChange(of: fileTypeFilter) { _, _ in selection.removeAll() }
         .onReceive(NotificationCenter.default.publisher(for: Engine.downloadsChanged)) { _ in
             refreshFiles()
         }
@@ -1222,18 +1231,18 @@ struct FilesTabView: View {
             Text(L("This is the IPA on the Install tab. Moving it empties that slot — install it from its new folder instead."))
         }
         // 批量删确认，带数量。
-        .alert(L("删除所选 %d 个？", selection.count), isPresented: $pendingDeleteSelection) {
+        .alert(L("删除所选 %d 个？", pendingDeleteSelection.count), isPresented: Binding(
+            get: { !pendingDeleteSelection.isEmpty },
+            set: { if !$0 { pendingDeleteSelection = [] } }
+        )) {
             Button(L("Delete"), role: .destructive) {
-                pendingDeleteSelection = false
-                deleteSelection()
+                let targets = pendingDeleteSelection
+                pendingDeleteSelection = []
+                deleteSelection(targets)
             }
-            Button(L("Cancel"), role: .cancel) { pendingDeleteSelection = false }
+            Button(L("Cancel"), role: .cancel) { pendingDeleteSelection = [] }
         } message: {
-            if let warning = renewalDeleteWarning(forSelection: selection) {
-                Text(warning)
-            } else {
-                Text(L("删除后无法恢复"))
-            }
+            Text(renewalDeleteWarning(forSelection: pendingDeleteSelection) ?? L("删除后无法恢复"))
         }
         .alert(L("删除所选 %d 个？", emptyFoldersToDelete.count), isPresented: Binding(
             get: { !emptyFoldersToDelete.isEmpty },
@@ -1696,7 +1705,7 @@ struct FilesTabView: View {
                 Label(lanServer.isRunning ? L("关闭局域网传输") : L("开启局域网传输"), systemImage: "wifi")
             }
             Button {
-                refreshFiles(resetDir: true)
+                refreshFiles()
             } label: {
                 Label(L("Refresh"), systemImage: "arrow.clockwise")
             }
@@ -1807,7 +1816,7 @@ struct FilesTabView: View {
                     .buttonStyle(SecondaryButtonStyle(), sound: .tap)
                     .disabled(selectionIPAs.isEmpty || opBusy || batchInstallTask != nil)
                     Button(role: .destructive) {
-                        pendingDeleteSelection = true
+                        pendingDeleteSelection = selection
                     } label: {
                         Text(L("删除所选"))
                     }
@@ -2250,14 +2259,8 @@ struct FilesTabView: View {
         }
     }
 
-    /// 文件列表重扫：递归扫盘放 Task.detached，扫完回主线程写 files
-    /// （照抄 loadFileIcon 写法）；onAppear 与各操作后刷新都走这里，
-    /// 不在主线程同步扫盘。resetDir 为 true 时，写完列表后立即按新
-    /// 列表复核 currentDir——删/移/改名后原地复核用的就是新列表，
-    /// 语义与同步扫盘时一致（只换线程，不换顺序）。
-    /// B-3：调用时 filesRefreshGeneration +1 并捕获，写回前核对代际，
-    /// 过期的旧扫描直接丢弃，不盖住新列表。
-    private func refreshFiles(resetDir: Bool = false) {
+    /// Scan off the main thread. Only the latest scan may update the list.
+    private func refreshFiles() {
         filesRefreshGeneration += 1
         let generation = filesRefreshGeneration
         filesScanTask?.cancel()
@@ -2274,7 +2277,8 @@ struct FilesTabView: View {
             files = result.files
             availableSpace = result.space
             signedRecords = result.records
-            if resetDir { resetCurrentDirIfNeeded() }
+            selection.formIntersection(Set(result.files.map(\.id)))
+            resetCurrentDirIfNeeded()
         }
     }
 
@@ -2630,7 +2634,7 @@ struct FilesTabView: View {
             if item.isInSignedDir || destDir == "Signed" || destDir.hasPrefix("Signed/") {
                 SignedIPAStore.updatePath(from: item.url, to: dest)
             }
-            refreshFiles(resetDir: true)
+            refreshFiles()
             // B-4：移动后刷新续签缓存与应用库列表，角标立即跟新位置。
             renewalSources = RenewalSourceStore.load()
             refreshUnsignedIPAs()
@@ -2774,7 +2778,7 @@ struct FilesTabView: View {
                 failedNames.append(item.name)
             }
         }
-        refreshFiles(resetDir: true)
+        refreshFiles()
         if hadIPA {
             Task { @MainActor in SideloadedAppsManager.shared.refreshRefreshableOnly() }
         }
@@ -2820,8 +2824,8 @@ struct FilesTabView: View {
         }
     }
 
-    private func deleteSelection() {
-        let targets = files.filter { selection.contains($0.id) }
+    private func deleteSelection(_ confirmed: Set<String>) {
+        let targets = files.filter { confirmed.contains($0.id) }
         selection = []
         selecting = false
         deleteItems(targets)
@@ -2859,7 +2863,7 @@ struct FilesTabView: View {
             }
             refreshRenewalSources = refreshRenewalSources || item.isIPA || item.isDirectory
         }
-        refreshFiles(resetDir: true)
+        refreshFiles()
         if refreshRenewalSources {
             Task { @MainActor in SideloadedAppsManager.shared.refreshRefreshableOnly() }
         }
@@ -2953,7 +2957,7 @@ struct FilesTabView: View {
                                            isDirectory: old.isDirectory, childCount: old.childCount,
                                            isContentSigned: old.isContentSigned)
             } else {
-                refreshFiles(resetDir: true)
+                refreshFiles()
             }
             resetCurrentDirIfNeeded()
             // B-4：改名后刷新续签缓存与应用库列表，角标立即跟新名。
