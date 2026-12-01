@@ -1760,68 +1760,55 @@ struct FilesTabView: View {
     /// B-4 (0.9.189)：加“全选/取消全选”——未签名栏/已签名栏同款口径，
     /// 全选只选当前可见的（搜了就只选搜到的，折起的组不算可见）。
     private func selectionBar(partition: FilePartition) -> some View {
-        PanelCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: Theme.spacingSmall) {
+        let visibleIDs = visibleSelectableIDs(partition: partition)
+        let allSelected = !visibleIDs.isEmpty && visibleIDs == selection
+        let busy = opBusy || batchInstallTask != nil
+        return PanelCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
                     Text(L("已选 %d 个", selection.count))
                         .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Button {
+                    Spacer(minLength: 8)
+                    Button(allSelected ? L("取消全选") : L("Select all")) {
                         CZFHaptics.impact()
-                        selection = visibleSelectableIDs(partition: partition)
-                    } label: {
-                        Text(L("Select all")).font(.footnote)
+                        selection = allSelected ? [] : visibleIDs
                     }
-                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-                    .controlSize(.small)
-                    Button {
-                        CZFHaptics.impact()
-                        selection.removeAll()
-                    } label: {
-                        Text(L("取消全选")).font(.footnote)
-                    }
-                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-                    .controlSize(.small)
+                    .buttonStyle(.borderless)
+                    .disabled(busy || visibleIDs.isEmpty)
                 }
-                // 0.9.188：按钮行间距走共享 token，与文件行/日志行的
-                // HStack 间距 12 对齐；按钮本身已是共享 SecondaryButtonStyle。
-                HStack(spacing: Theme.spacingSmall) {
-                    Button {
-                        zipSelection()
-                    } label: {
-                        HStack {
-                            if opBusy { ProgressView() }
-                            Text(L("压缩成 ZIP"))
+
+                if batchInstallTask == nil {
+                    HStack {
+                        Button { installSelection() } label: {
+                            Label(L("安装所选"), systemImage: "square.and.arrow.down")
                         }
-                    }
-                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-                    .disabled(selection.isEmpty || opBusy || batchInstallTask != nil)
-                    // F4 (0.9.154): move every selected file/folder to one
-                    // destination (see moveSelectionSheetContent).
-                    Button {
-                        showMoveSelectionSheet = true
-                    } label: {
-                        Text(L("移动"))
-                    }
-                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-                    .disabled(selection.isEmpty || opBusy || batchInstallTask != nil)
-                    Button {
-                        installSelection()
-                    } label: {
-                        HStack {
-                            if batchInstallTask != nil { ProgressView() }
-                            Text(L("安装所选"))
+                        .buttonStyle(.borderedProminent)
+                        .disabled(selectionIPAs.isEmpty || busy)
+                        Spacer(minLength: 8)
+                        Menu {
+                            Button { selection.removeAll() } label: {
+                                Label(L("取消全选"), systemImage: "checkmark.circle")
+                            }
+                            Button { showMoveSelectionSheet = true } label: {
+                                Label(L("移动"), systemImage: "folder")
+                            }
+                            Button { zipSelection() } label: {
+                                Label(L("压缩成 ZIP"), systemImage: "archivebox")
+                            }
+                            Button(role: .destructive) { pendingDeleteSelection = selection } label: {
+                                Label(L("删除所选"), systemImage: "trash")
+                            }
+                        } label: {
+                            if opBusy {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "ellipsis.circle")
+                                    .font(.title3)
+                            }
                         }
+                        .accessibilityLabel(L("文件管理"))
+                        .disabled(selection.isEmpty || busy)
                     }
-                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-                    .disabled(selectionIPAs.isEmpty || opBusy || batchInstallTask != nil)
-                    Button(role: .destructive) {
-                        pendingDeleteSelection = selection
-                    } label: {
-                        Text(L("删除所选"))
-                    }
-                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-                    .disabled(selection.isEmpty || opBusy || batchInstallTask != nil)
                 }
                 // F2：批量安装进行中——第几个/共几个 + 当次安装进度 +
                 // 取消（取消同时停掉批量 Task 与当次安装，见

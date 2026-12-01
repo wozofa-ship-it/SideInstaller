@@ -35,83 +35,78 @@ struct CertificateChoiceSheet: View {
     /// environment object (RootView.swift:306).
     @EnvironmentObject private var certManager: CertManager
 
+    @State private var switchingAccount = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            // U-2 (0.9.190): new shell — the section title, not a
-            // hand-written headline.
-            SectionTitle(title: L("Choose how to sign"), systemImage: "signature")
-            if !accounts.accounts.isEmpty {
-                HStack(spacing: 10) {
-                    Text(L("签名账号"))
-                        .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 8)
-                    Menu {
-                        ForEach(accounts.accounts) { account in
-                            Button { Task { await pickSigningAccount(account) } } label: {
-                                Label {
-                                    Text(account.appleID)
-                                } icon: {
-                                    if accounts.isActive(account) { Image(systemName: "checkmark") }
-                                }
-                            }
+        NavigationStack {
+            List {
+                Section {
+                    choiceRow(
+                        identity: .enterprise,
+                        systemImage: "checkmark.seal",
+                        title: L("企业证书"),
+                        detail: L("Enterprise signing keeps the Bundle ID unchanged."))
+                    choiceRow(
+                        identity: .appleID,
+                        systemImage: "person.crop.circle",
+                        title: L("Apple ID"),
+                        detail: L("Apple ID signing changes the Bundle ID to “original ID.team ID”, so it installs as a second icon."),
+                        note: appleIDCertExpiryNote?.text,
+                        noteIsAlert: appleIDCertExpiryNote?.isAlert ?? false)
+                    .disabled(switchingAccount)
+                } footer: {
+                    if isSelfUpdate {
+                        Text(L("The app will quit once while updating — that's normal. Reopen it afterwards and you'll be on the new version."))
+                    }
+                }
+                if !accounts.accounts.isEmpty {
+                    Section {
+                        accountPicker
+                        if let team = accounts.team(for: engine.normalizedAppleID) {
+                            LabeledContent(L("Team"), value: team.label)
                         }
-                    } label: {
-                        Text(accounts.active?.appleID ?? L("Add Apple ID"))
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(Theme.accent)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    .buttonStyle(.plain)
-                }
-                if let team = accounts.team(for: engine.normalizedAppleID) {
-                    HStack(spacing: 10) {
-                        Text(L("Team"))
-                            .font(.subheadline.weight(.semibold))
-                        Spacer(minLength: 8)
-                        Text(team.label)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.muted)
-                            .lineLimit(1)
+                    } header: {
+                        Text(L("Apple ID"))
                     }
                 }
             }
-            choiceRow(
-                identity: .enterprise,
-                systemImage: "checkmark.seal",
-                title: L("企业证书"),
-                detail: L("Enterprise signing keeps the Bundle ID unchanged."))
-            choiceRow(
-                identity: .appleID,
-                systemImage: "person.crop.circle",
-                title: L("Apple ID"),
-                detail: L("Apple ID signing changes the Bundle ID to “original ID.team ID”, so it installs as a second icon."),
-                note: appleIDCertExpiryNote?.text,
-                noteIsAlert: appleIDCertExpiryNote?.isAlert ?? false)
-            // 0.9.197: 自更新换的是正在跑的自己——installd 换包时终结旧进程，
-            // 看着像闪退；开始前先明说，装完重开就是新版。只在自更新入口
-            // 出现，分享进来的安装不走这条。
-            if isSelfUpdate {
-                Text(L("The app will quit once while updating — that's normal. Reopen it afterwards and you'll be on the new version."))
-                    .font(.footnote)
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+            .listStyle(.insetGrouped)
+            .navigationTitle(L("Choose how to sign"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("Cancel"), action: onCancel)
+                }
             }
-            // U-2 (0.9.190): new shell — the quiet secondary button,
-            // full width (AccountViews 同款 label 内 maxWidth).
-            Button(role: .cancel) { onCancel() } label: {
-                Text(L("Cancel"))
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(SecondaryButtonStyle())
         }
-        .padding(20)
-        // 0.9.198 F-1: load the certificates lazily so the Apple ID row
-        // can name its expiry (ContentView revoke chooser 同款).
-        // The .task closure is @Sendable, so the @MainActor call needs
-        // the explicit annotation (L113 同款：裸 Task 里调 @MainActor
-        // 同步方法先标 @MainActor).
         .task { @MainActor in certManager.ensureLoaded {} }
+    }
+
+    private var accountPicker: some View {
+        Menu {
+            ForEach(accounts.accounts) { account in
+                Button { Task { await pickSigningAccount(account) } } label: {
+                    if accounts.isActive(account) {
+                        Label(account.appleID, systemImage: "checkmark")
+                    } else {
+                        Text(account.appleID)
+                    }
+                }
+            }
+        } label: {
+            LabeledContent {
+                if switchingAccount {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(accounts.active?.appleID ?? L("Add Apple ID"))
+                        .truncationMode(.middle)
+                        .lineLimit(1)
+                }
+            } label: {
+                Text(L("签名账号")).foregroundStyle(.primary)
+            }
+        }
+        .disabled(switchingAccount)
     }
 
     /// 0.9.198 F-1: the Apple ID row signs with this Apple ID's
@@ -147,7 +142,9 @@ struct CertificateChoiceSheet: View {
     /// 用错账号签名。企业证书路不用 Apple ID，不受影响。
     @MainActor
     private func pickSigningAccount(_ account: SavedAccount) async {
-        guard !accounts.isActive(account) else { return }
+        guard !switchingAccount, !accounts.isActive(account) else { return }
+        switchingAccount = true
+        defer { switchingAccount = false }
         accounts.activate(account)
         await engine.dropSignSession()
         engine.log("Signing choice: signing account switched to \(account.normalized).")
@@ -155,49 +152,36 @@ struct CertificateChoiceSheet: View {
 
     private func choiceRow(identity: CZFSignIdentity, systemImage: String, title: String, detail: String, note: String? = nil, noteIsAlert: Bool = false) -> some View {
         Button { onChoose(identity) } label: {
-            // U-2 (0.9.190): new shell — the row is a PanelCard; the
-            // Theme.control background and the 12pt corner are the
-            // card's now, the icon/title/detail layout is untouched.
-            PanelCard(padding: 12) {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: systemImage)
-                        .font(.title3)
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
-                        Text(detail)
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: systemImage)
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if let note {
+                        Text(note)
                             .font(.footnote)
-                            .foregroundStyle(Theme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                        // 0.9.198 F-1: the Apple ID row's certificate
-                        // expiry — an extra line under the detail, red
-                        // once expired, still tappable.
-                        if let note {
-                            Text(note)
-                                .font(.footnote)
-                                .foregroundStyle(noteIsAlert ? Theme.negative : Theme.muted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    Spacer()
-                    // F-1 (0.9.190): mark the last-used signing method —
-                    // the choice is already persisted in
-                    // CZFSignIdentity.stored; the sheet re-reads it every
-                    // time it opens, so the mark is always current.
-                    if identity == CZFSignIdentity.stored {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Theme.accent)
+                            .foregroundStyle(noteIsAlert ? Theme.negative : Theme.muted)
                     }
                 }
+                Spacer(minLength: 4)
+                if identity == CZFSignIdentity.stored {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Theme.accent)
+                        .accessibilityHidden(true)
+                }
             }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
-        // 0.9.193: plain 样式没有按压反馈，点下去像没点——下次再崩
-        // 视频里看不出点了哪一行；复用仓内现成的 CZFPressButtonStyle
-        //（按下整行变淡 + 微缩），只改观感，不改点击行为。
-        .buttonStyle(CZFPressButtonStyle())
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(identity == CZFSignIdentity.stored ? .isSelected : [])
     }
 }
 
