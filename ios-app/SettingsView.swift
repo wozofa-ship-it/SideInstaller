@@ -247,13 +247,10 @@ struct SettingsView: View {
         case .certificates:
             CertsView(manager: certManager)
         default:
-            ScrollView {
-                VStack(spacing: 16) {
-                    settingsContent(for: page)
-                }
-                .padding(16)
+            List {
+                settingsContent(for: page)
             }
-            .background(AppBackground())
+            .listStyle(.insetGrouped)
             .navigationTitle(page.title)
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -271,7 +268,6 @@ struct SettingsView: View {
                 .onAppear {
                     anisetteIsCustom = !engine.anisetteServers.contains { $0.address == engine.anisetteURL }
                 }
-            advancedSection
         case .installation:
             autoRefreshSection
             downloadsSection
@@ -289,35 +285,24 @@ struct SettingsView: View {
         }
     }
 
-    /// 0.9.187: one settings group — a SectionTitle above a PanelCard,
-    /// with an optional muted footnote under the card. Every group on
-    /// this page goes through here; the Form's sections are gone.
-    /// Two overloads instead of a defaulted @ViewBuilder parameter
-    /// (a builder parameter with a default is a compile risk).
     private func settingsGroup<Content: View>(
-        title: String, systemImage: String,
-        @ViewBuilder content: @escaping () -> Content
+        title: String,
+        @ViewBuilder content: () -> Content
     ) -> some View {
-        settingsGroup(title: title, systemImage: systemImage, content: content) { EmptyView() }
+        settingsGroup(title: title, content: content) { EmptyView() }
     }
 
     private func settingsGroup<Content: View, Footer: View>(
-        title: String, systemImage: String,
-        @ViewBuilder content: @escaping () -> Content,
+        title: String,
+        @ViewBuilder content: () -> Content,
         @ViewBuilder footer: () -> Footer
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        Section {
+            content()
+        } header: {
             Text(title)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-            VStack(alignment: .leading, spacing: 10) { content() }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-            footer()
-                .font(.footnote)
-                .foregroundStyle(Theme.muted)
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) { footer() }
         }
     }
 
@@ -326,7 +311,7 @@ struct SettingsView: View {
     /// Saved Apple IDs: tap to make one active, swipe to edit or remove one or
     /// pick its team again, or add a new one.
     private var accountSection: some View {
-        settingsGroup(title: L("Account"), systemImage: "person.crop.circle") {
+        Section {
             ForEach(accounts.accounts) { account in
                 HStack(spacing: 12) {
                     Button { accounts.activate(account) } label: { accountRow(account) }
@@ -408,7 +393,7 @@ struct SettingsView: View {
     /// 本页，3 行去掉）。
     private var toolsSection: some View {
         Group {
-            settingsGroup(title: L("Tools"), systemImage: "wrench.and.screwdriver") {
+            Section {
                 NavigationLink { SideBySideView(manager: sideBySideManager) } label: {
                     ToolRow(icon: "square.on.square", color: Theme.tilePurple, title: L("Side by Side"), beta: true)
                 }
@@ -446,77 +431,47 @@ struct SettingsView: View {
         return "\(short) (\(build))"
     }
 
-    /// WebDAV 文件服务卡片（0.9.88）：开关 + 开启后的局域网地址、
-    /// 复制按钮与安全提示。样式跟 ToolRow 同款（PanelCard + 46×46
-    /// 渐变图标），不另起视觉语言。开关不持久化，默认关闭；开关
-    /// 绑服务的 isRunning，启动失败时开关自动弹回关闭并显示原因。
-    @ViewBuilder
     private var webdavCard: some View {
-        PanelCard {
-            VStack(alignment: .leading, spacing: 12) {
-                Toggle(isOn: Binding(
-                    get: { webdav.isRunning },
-                    set: { on in
-                        CZFHaptics.impact()
-                        if on { webdav.start() } else { webdav.stop() }
-                    }
-                )) {
-                    HStack(spacing: 14) {
-                        ZStack {
-                            Rectangle().fill(Theme.tileCyan)
-                            Image(systemName: "server.rack")
-                                .font(.system(size: 22, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-                        .frame(width: 44, height: 44)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L("WebDAV file service"))
-                                .font(.headline)
-                            Text(L("Transfer files to Documents over LAN"))
-                                .font(.caption)
-                                .foregroundStyle(Theme.muted)
-                        }
-                    }
+        Section {
+            Toggle(L("WebDAV file service"), isOn: Binding(
+                get: { webdav.isRunning },
+                set: { enabled in
+                    CZFHaptics.impact()
+                    if enabled { webdav.start() } else { webdav.stop() }
                 }
-                if webdav.isRunning {
-                    if let address = webdav.address {
-                        HStack(spacing: 8) {
-                            Text(address)
-                                .font(.subheadline.monospaced())
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer(minLength: 8)
-                            Button {
-                                CZFHaptics.impact()
-                                UIPasteboard.general.string = address
-                            } label: {
-                                Text(L("Copy"))
-                                    .font(.subheadline.weight(.semibold))
-                            }
-                            .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-                            .controlSize(.small)
+            ))
+            if webdav.isRunning {
+                if let address = webdav.address {
+                    HStack {
+                        Text(address)
+                            .font(.subheadline.monospaced())
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        Button(L("Copy")) {
+                            CZFHaptics.impact()
+                            UIPasteboard.general.string = address
                         }
-                    } else {
-                        Text(L("Wi-Fi not connected"))
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.muted)
+                        .buttonStyle(.borderless)
                     }
-                    Text(L("Anyone on your LAN can access it without a password. Turn it off when done."))
-                        .font(.caption)
-                        .foregroundStyle(Theme.warning)
-                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(L("Wi-Fi not connected"))
+                        .foregroundStyle(.secondary)
                 }
-                if let error = webdav.errorMessage {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(Theme.negative)
-                }
+            }
+            if let error = webdav.errorMessage {
+                Text(error)
+                    .foregroundStyle(Theme.negative)
+            }
+        } footer: {
+            if webdav.isRunning {
+                Text(L("Anyone on your LAN can access it without a password. Turn it off when done."))
+                    .foregroundStyle(Theme.warning)
+            } else {
+                Text(L("Transfer files to Documents over LAN"))
             }
         }
     }
-
-
 
     /// One saved Apple ID, ticked when it is the one in use, with the
     /// developer team it signs with when one was picked.
@@ -559,7 +514,7 @@ struct SettingsView: View {
 
     /// App-wide language, applied immediately since every screen observes it.
     private var languageSection: some View {
-        settingsGroup(title: L("Language"), systemImage: "globe") {
+        settingsGroup(title: L("Language")) {
             Picker(L("App language"), selection: $loc.language) {
                 ForEach(AppLanguage.allCases) { language in
                     Text(language.displayName).tag(language)
@@ -572,7 +527,7 @@ struct SettingsView: View {
 
     /// 外观三档：跟随系统 / 浅色 / 深色，由 App 入口统一应用到整个窗口。
     private var appearanceSection: some View {
-        settingsGroup(title: L("Appearance"), systemImage: "sun.max") {
+        settingsGroup(title: L("Appearance")) {
             Picker(L("Appearance"), selection: $appearance) {
                 ForEach(AppAppearance.allCases, id: \.self) { option in
                     Text(option.label).tag(option)
@@ -610,7 +565,7 @@ struct SettingsView: View {
     // MARK: Sounds
 
     private var soundsSection: some View {
-        settingsGroup(title: L("Sounds"), systemImage: "speaker.wave.2") {
+        settingsGroup(title: L("Sounds")) {
             Toggle(L("Sound effects"), isOn: $soundEffects)
         }
     }
@@ -653,7 +608,7 @@ struct SettingsView: View {
     /// connects and then returns to this app.
     @ViewBuilder
     private var tunnelSection: some View {
-        settingsGroup(title: L("Tunnel"), systemImage: "bolt.horizontal.circle") {
+        settingsGroup(title: L("Tunnel")) {
             HStack {
                 Text(L("LocalDevVPN"))
                 Spacer()
@@ -740,7 +695,7 @@ struct SettingsView: View {
     /// Both need a link that already works, so they can't help where the link
     /// itself needs Developer Mode (iOS 27).
     private var developerModeSection: some View {
-        settingsGroup(title: L("Developer Mode"), systemImage: "hammer") {
+        settingsGroup(title: L("Developer Mode")) {
             Button {
                 runDeveloperMode(.reveal)
             } label: {
@@ -811,7 +766,7 @@ struct SettingsView: View {
 
 
     private var autoRefreshSection: some View {
-        settingsGroup(title: L("Auto Refresh"), systemImage: "arrow.triangle.2.circlepath") {
+        settingsGroup(title: L("Auto Refresh")) {
             Toggle(L("Refresh apps automatically in background"), isOn: $autoRefreshEnabled)
                 .onChange(of: autoRefreshEnabled) { _, _ in
                     AutoRefreshService.shared.applySetting()
@@ -858,7 +813,8 @@ struct SettingsView: View {
     /// 保活在撑，锁屏续签可能被挂起——直接写在开关下面，不让用户猜。
     /// 只在开关开着时显示；开关关着时巡检本来就不跑，写了也没意义。
     private var autoRefreshFooter: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let _ = patrolFooterNonce
+        return VStack(alignment: .leading, spacing: 4) {
             Text(L("SideInstaller stays alive in the background (silent audio + location) and checks every 30 minutes. Apps whose signing expires within 3 days are re-signed automatically. Location access must be set to “Always” and the tunnel must stay connected (the built-in tunnel is enough). The system also wakes the app in the background from time to time to run a check — don't swipe it away from the app switcher."))
             if autoRefreshEnabled && AutoRefreshService.shared.locationDegraded {
                 Text(L("Location is not set to “Always”, so only silent audio is keeping the app alive — renewal from the lock screen may be suspended. Set Location to “Always” in Settings."))
@@ -915,7 +871,7 @@ struct SettingsView: View {
     /// import or build download over cellular data asks first, showing the
     /// file's size (or that it's unknown) before it uses mobile data.
     private var downloadsSection: some View {
-        settingsGroup(title: L("Downloads"), systemImage: "arrow.down.circle") {
+        settingsGroup(title: L("Downloads")) {
             Toggle(L("Wi-Fi only downloads"), isOn: $wifiOnlyDownloads)
             Toggle(L("Delete the IPA after installing"), isOn: $deleteAfterInstall)
             Toggle(L("Automatically clean up old versions after installing"), isOn: $autoCleanOldVersions)
@@ -935,7 +891,8 @@ struct SettingsView: View {
     /// un-ignore at all, so a mis-tapped ignore silenced that version
     /// until the source shipped a newer one.
     private var ignoredUpdatesSection: some View {
-        settingsGroup(title: L("已忽略的更新"), systemImage: "eye.slash") {
+        let _ = ignoredVersionsNonce
+        return settingsGroup(title: L("已忽略的更新")) {
             let ignored = IgnoredUpdateVersions.all()
             if ignored.isEmpty {
                 Text(L("没有已忽略的更新。"))
@@ -966,6 +923,7 @@ struct SettingsView: View {
                             .foregroundStyle(Theme.negative)
                             .frame(minWidth: 44, minHeight: 44)
                     }
+                    .buttonStyle(.borderless)
                     .accessibilityLabel(L("Remove"))
                     }
                 }
@@ -988,7 +946,7 @@ struct SettingsView: View {
     // MARK: Anisette server
 
     private var anisetteSection: some View {
-        settingsGroup(title: L("Anisette Server"), systemImage: "server.rack") {
+        settingsGroup(title: L("Anisette Server")) {
             Picker(L("Server"), selection: anisetteSelection) {
                 ForEach(engine.anisetteServers) { server in
                     Text(server.name).tag(Optional(server.address))
@@ -1037,55 +995,28 @@ struct SettingsView: View {
         )
     }
 
-    // MARK: Advanced
-
-    private var advancedSection: some View {
-        settingsGroup(title: L("Advanced"), systemImage: "slider.horizontal.3") {
-            HStack {
-                Text(L("Device IP"))
-                Spacer()
-                TextField("10.7.0.1", text: Bindable(engine).deviceIP)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.numbersAndPunctuation)
-                    .multilineTextAlignment(.trailing)
-                    .foregroundStyle(.primary)
-                    .onSubmit { validateDeviceIP() }
-            }
-        }
-    }
-
     // MARK: Activity log
 
     // The lines are read only in `LogConsole` and `LogHeader`, so a new one
     // redraws those two and not the rest of Settings.
     private var logSection: some View {
-        settingsGroup(title: L("Activity Log (%d)", LogStore.shared.lines.count), systemImage: "doc.text") {
+        settingsGroup(title: L("Activity Log (%d)", LogStore.shared.lines.count)) {
             LogConsole()
-            HStack {
-                CopyLogsButton()
-                // F5 (0.9.154): share the log as a .txt file (see
-                // LogExportFile — the file is written only when the share
-                // actually happens, so this never reads the log in body).
-                // preview 是必填的：自定义 Transferable 作 item 时没有
-                // 默认预览，只有 URL/String 两路自带（两轮红字同因）。
-                ShareLink(item: LogExportFile(), preview: SharePreview(L("导出日志"), image: Image(systemName: "doc.text"))) {
-                    Label(L("导出日志"), systemImage: "square.and.arrow.up")
-                }
-                Spacer()
-                Button(role: .destructive) {
-                    showingClearLogConfirm = true
-                } label: {
-                    Label(L("Clear"), systemImage: "trash")
-                }
-                .alert(L("Clear"), isPresented: $showingClearLogConfirm) {
-                    Button(L("Delete"), role: .destructive) { LogStore.shared.clear() }
-                    Button(L("Cancel"), role: .cancel) {}
-                } message: {
-                    Text(L("删除后无法恢复"))
-                }
+            CopyLogsButton()
+            ShareLink(item: LogExportFile(), preview: SharePreview(L("导出日志"), image: Image(systemName: "doc.text"))) {
+                Label(L("导出日志"), systemImage: "square.and.arrow.up")
             }
-            .font(.subheadline)
+            Button(role: .destructive) {
+                showingClearLogConfirm = true
+            } label: {
+                Label(L("Clear"), systemImage: "trash")
+            }
+            .alert(L("Clear"), isPresented: $showingClearLogConfirm) {
+                Button(L("Delete"), role: .destructive) { LogStore.shared.clear() }
+                Button(L("Cancel"), role: .cancel) {}
+            } message: {
+                Text(L("删除后无法恢复"))
+            }
             // 上游 1ae5489 的 Verbose logging 开关（只拿开关 + 下面的
             // footer 说明）；“Report a problem”按钮不搬回，仍留
             // AboutView（fork 2026-11-05 的位置），用户 2026-11-06 批准。
@@ -1253,9 +1184,6 @@ private struct ToolRow: View {
                     .background(Capsule().fill(Theme.warning))
                     .accessibilityLabel(count == 1 ? L("%d update", count) : L("%d updates", count))
             }
-            Image(systemName: "chevron.right")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.muted.opacity(0.6))
         }
         .padding(.vertical, 5)
         .contentShape(Rectangle())
