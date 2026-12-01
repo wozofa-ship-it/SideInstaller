@@ -232,8 +232,11 @@ struct AboutView: View {
         // a run that did no work (the 24h stamp held) — it is a visible
         // line now, not a blank row: the last check ran within the day
         // and found nothing newer to offer.
-        case .skipped: return L("You're up to date.")
-        case .upToDate: return L("You're up to date.")
+        case .skipped, .upToDate:
+            if Bundle.main.object(forInfoDictionaryKey: "SideInstallerBuildChannel") as? String == "preview" {
+                return L("Preview build. This check covers stable releases only.")
+            }
+            return L("You're up to date.")
         case .newer(let latest):
             return L("SideInstaller %@ is available — you're on %@.",
                      latest, updateChecker.currentVersion)

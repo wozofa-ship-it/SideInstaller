@@ -58,6 +58,10 @@ jobs:
 
       - name: Build unsigned IPA
         run: |
+          version_settings=()
+          if [[ "$GITHUB_REF" == "refs/heads/ui-redesign" ]]; then
+            version_settings+=("CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER" "SIDEINSTALLER_BUILD_CHANNEL=preview")
+          fi
           xcodebuild -project SideInstaller.xcodeproj \
             -scheme SideInstaller \
             -configuration Release \
@@ -66,12 +70,21 @@ jobs:
             archive \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="" \
+            "${version_settings[@]}"
 
       - name: Package IPA
         run: |
           mkdir -p Payload
           cp -r build/SideInstaller.xcarchive/Products/Applications/SideInstaller.app Payload/
+          plist="Payload/SideInstaller.app/Info.plist"
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
+          channel=$(/usr/libexec/PlistBuddy -c 'Print :SideInstallerBuildChannel' "$plist")
+          if [[ "$GITHUB_REF" == "refs/heads/ui-redesign" ]]; then
+            [[ "$build" == "$GITHUB_RUN_NUMBER" && "$channel" == "preview" ]]
+          fi
+          printf '### SideInstaller %s (%s) · %s\n' "$version" "$build" "$channel" >> "$GITHUB_STEP_SUMMARY"
           zip -r SideInstaller-unsigned.ipa Payload
           shasum -a 256 SideInstaller-unsigned.ipa > SideInstaller-unsigned.ipa.sha256
 

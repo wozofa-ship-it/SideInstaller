@@ -498,7 +498,7 @@ struct MobileDataPopup: View {
                       tint: Theme.accent, onClose: { mode.close() }) {
                 VStack(alignment: .leading, spacing: 16) {
                     BetaBadge()
-                    paragraph(L("This iPhone is on mobile data, not Wi-Fi, and iOS doesn't accept new connections from LocalDevVPN then."))
+                    paragraph(L("The pairing connection could not be opened over cellular."))
                     paragraph(L("Mobile Data Mode works around that with Airplane Mode: you turn it on while SideInstaller connects, and off again when SideInstaller needs the internet. SideInstaller tells you when."),
                               secondary: true)
                     Label {

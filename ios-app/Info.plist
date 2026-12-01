@@ -61,6 +61,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>SideInstallerBuildChannel</key>
+	<string>$(SIDEINSTALLER_BUILD_CHANNEL)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSApplicationQueriesSchemes</key>

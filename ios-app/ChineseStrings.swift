@@ -179,6 +179,8 @@ let chineseStrings: [String: String] = [
     "SideInstaller %@ is still being published — try again later.": "SideInstaller %@ 还在发布中，稍后再试。",
     "SideInstaller %@ is available — you're on %@.":
         "SideInstaller %@ 已发布 —— 你当前使用的是 %@。",
+    "Preview build. This check covers stable releases only.": "当前是测试构建，此处仅检查正式版更新。",
+    "The pairing connection could not be opened over cellular.": "蜂窝网络下未能建立配对连接。",
     "Get the latest version": "获取最新版本",
     "Release": "渠道",
     "Reinstall": "重新安装",

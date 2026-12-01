@@ -1107,6 +1107,7 @@ final class Engine {
         // B-2：起跑前 mint 新会话凭证（resetRun 已清掉旧值）。
         installSessionID = UUID()
         isRunning = true
+        SideloadedAppsManager.shared.cancelLoadForInstall()
         log("=== Starting one-click install ===")
         // 切后台断安装的根因：InstallActivity（iOS 26 的
         // BGContinuedProcessingTask + 全程 UIKit 后台时间）写好了却
@@ -3564,6 +3565,7 @@ final class Engine {
         // B-2：起跑前 mint 新会话凭证（resetRun 已清掉旧值）。
         installSessionID = UUID()
         isRunning = true
+        SideloadedAppsManager.shared.cancelLoadForInstall()
         // B4 (0.9.158): this run never signs in — the history records the
         // enterprise profile's name, not the Apple ID from Settings.
         historyIdentityOverride = Self.enterpriseCertHistoryIdentity()
