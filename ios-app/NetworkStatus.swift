@@ -183,7 +183,7 @@ enum NetworkStatus {
     /// Whether `host:port` answers through the current route: opens a TCP
     /// connection, waits up to `timeout` milliseconds, and closes it without
     /// sending anything. Blocks the calling thread for up to `timeout`, so
-    /// only `probe(host:port:)` calls it.
+    /// callers run it away from the main thread.
     ///
     /// Some proxy TUN stacks (Mihomo's gVisor mode, for one) accept every TCP
     /// connection themselves, so they read as up here and fail later at the

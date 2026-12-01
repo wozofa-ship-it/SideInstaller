@@ -9,20 +9,10 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     /// U-UI：当设置页本身就是一个 tab 时 true（标题 L("设置")、无 Done 钮）。
     var isTab: Bool = false
-    /// U-UI：文件页/源页要求打开企业证书区时置位；企业区 NavigationLink
-    /// 认它，打开后自己清掉。
+    /// One-shot routes from installation, signing, and renewal flows.
     var enterpriseRequest: Binding<Bool> = .constant(false)
-    /// P0-2 (0.9.185): the error popup's "View log" asks for the
-    /// activity log; the body scrolls to it, then clears the flag
-    /// (enterpriseRequest 同款 one-shot).
     var logRequest: Binding<Bool> = .constant(false)
-    /// P1-1/P1-4 (0.9.186): a "Go to Settings" action asks for the
-    /// Account section; the body scrolls to it, then clears the flag
-    /// (logRequest 同款 one-shot).
     var accountRequest: Binding<Bool> = .constant(false)
-    /// P1-4 (0.9.186): a failed refresh asks for the Certificates
-    /// page; the tools NavigationLink opens it, then clears the flag
-    /// (enterpriseRequest 同款 one-shot).
     var certRequest: Binding<Bool> = .constant(false)
     @Environment(Engine.self) private var engine
     /// Observed for the language picker, and to redraw on language change.
@@ -126,93 +116,176 @@ struct SettingsView: View {
         let failed: Bool
     }
 
+    private enum Page: Hashable {
+        case account, enterprise, certificates, network, installation, appearance, tools, log
+
+        var title: String {
+            switch self {
+            case .account: L("Account")
+            case .enterprise: L("企业证书")
+            case .certificates: L("Apple ID 证书")
+            case .network: L("Network")
+            case .installation: L("Install")
+            case .appearance: L("Appearance")
+            case .tools: L("Tools")
+            case .log: L("查看日志")
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .account: "person.crop.circle"
+            case .enterprise: "signature"
+            case .certificates: "checkmark.seal"
+            case .network: "network"
+            case .installation: "arrow.down.circle"
+            case .appearance: "circle.lefthalf.filled"
+            case .tools: "wrench.and.screwdriver"
+            case .log: "doc.text.magnifyingglass"
+            }
+        }
+    }
+
+    @State private var path: [Page] = []
+
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 16) {
-                    accountSection.id("account")
-                    enterpriseSection
-                    toolsSection
-                    autoRefreshSection
-                    tunnelSection
-                    developerModeSection
-                    anisetteSection
-                    downloadsSection
-                    ignoredUpdatesSection
-                    appearanceSection
-                    languageSection
-                    soundsSection
-                    advancedSection
-                    logSection.id("activityLog")
-                    aboutSection
-                }
-                .padding(16)
-            }
-            .background(AppBackground())
-            .sheet(item: $editorTarget) { AccountEditor(target: $0) }
-            // B-1 (0.9.182): the About sheet lives here, at the body root
-            // next to the editor sheet — it used to hang off `aboutSection`
-            // deep inside the Form, and the live-refreshing activity-log
-            // area could drop it (S-3/S-9 同类：宿主太深，刷新顶掉 sheet)。
-            .sheet(isPresented: $showingAbout) {
-                AboutView()
-            }
-            // Attached to the Form, apart from the download alert below, so the
-            // two alerts don't conflict.
-            .alert(L("Remove this Apple ID?"),
-                   isPresented: Binding(get: { pendingRemove != nil },
-                                        set: { if !$0 { pendingRemove = nil } })) {
-                Button(L("Remove"), role: .destructive) {
-                    // B6：安装/续签进行中不删账号（同上，revision bump 会掉 session）。
-                    if let account = pendingRemove, !engine.isRunning, !appsManager.isRefreshing { accounts.remove(account) }
-                    pendingRemove = nil
-                }
-                Button(L("Cancel"), role: .cancel) { pendingRemove = nil }
-            } message: {
-                if let account = pendingRemove {
-                    Text(L("“%@” and its saved password will be deleted from this iPhone. Nothing changes on your Apple account.",
-                           account.appleID))
-                }
-            }
-            .navigationTitle(L("Settings"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+        NavigationStack(path: $path) {
+            settingsIndex
+                .navigationTitle(L("Settings"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
                     if !isTab {
-                        Button(L("Done")) { dismiss() }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(L("Done")) { dismiss() }
+                        }
                     }
+                }
+                .navigationDestination(for: Page.self) { page in
+                    destination(for: page)
+                }
+        }
+        .sheet(item: $editorTarget) { AccountEditor(target: $0) }
+        .sheet(isPresented: $showingAbout) { AboutView() }
+        .alert(L("Remove this Apple ID?"),
+               isPresented: Binding(get: { pendingRemove != nil },
+                                    set: { if !$0 { pendingRemove = nil } })) {
+            Button(L("Remove"), role: .destructive) {
+                if let account = pendingRemove, !engine.isRunning, !appsManager.isRefreshing { accounts.remove(account) }
+                pendingRemove = nil
             }
-            }
-            // P0-2 (0.9.185): the error popup's "View log" — scroll
-            // the activity log into view, then clear the flag (the
-            // enterpriseRequest 同款 one-shot). If the id isn't
-            // found the scroll is a no-op and the user still lands
-            // on the Settings tab.
-            .onChange(of: logRequest.wrappedValue) { _, requested in
-                guard requested else { return }
-                logRequest.wrappedValue = false
-                proxy.scrollTo("activityLog", anchor: .top)
-            }
-            // P1-1/P1-4 (0.9.186): a "Go to Settings" action — scroll
-            // the Account section into view, then clear the flag
-            // (logRequest 同款 one-shot).
-            .onChange(of: accountRequest.wrappedValue) { _, requested in
-                guard requested else { return }
-                accountRequest.wrappedValue = false
-                proxy.scrollTo("account", anchor: .top)
-            }
+            Button(L("Cancel"), role: .cancel) { pendingRemove = nil }
+        } message: {
+            if let account = pendingRemove {
+                Text(L("“%@” and its saved password will be deleted from this iPhone. Nothing changes on your Apple account.",
+                       account.appleID))
             }
         }
-        .onAppear {
-            anisetteIsCustom = !engine.anisetteServers.contains { $0.address == engine.anisetteURL }
-        }
-        // Device IP 非法重置的提示：挂在 Form 链上，与上面两个 alert
-        // 分开，避免同时弹出冲突。
         .alert(L("Invalid device IP"), isPresented: $showDeviceIPResetAlert) {
             Button(L("OK"), role: .cancel) { }
         } message: {
             Text(L("The address was invalid, reset to 10.7.0.1."))
+        }
+        .onChange(of: logRequest.wrappedValue, initial: true) { _, requested in
+            if requested { open(.log, request: logRequest) }
+        }
+        .onChange(of: accountRequest.wrappedValue, initial: true) { _, requested in
+            if requested { open(.account, request: accountRequest) }
+        }
+        .onChange(of: certRequest.wrappedValue, initial: true) { _, requested in
+            if requested { open(.certificates, request: certRequest) }
+        }
+        .onChange(of: enterpriseRequest.wrappedValue, initial: true) { _, requested in
+            if requested { open(.enterprise, request: enterpriseRequest) }
+        }
+    }
+
+    private var settingsIndex: some View {
+        List {
+            Section {
+                settingsLink(.account)
+                settingsLink(.enterprise)
+                settingsLink(.certificates)
+            }
+            Section {
+                settingsLink(.network)
+                settingsLink(.installation)
+                settingsLink(.appearance)
+            }
+            Section {
+                settingsLink(.tools)
+                settingsLink(.log)
+                Button { showingAbout = true } label: {
+                    HStack {
+                        Label(L("About"), systemImage: "info.circle")
+                        Spacer()
+                        Text(aboutVersionText)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .foregroundStyle(.primary)
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    private func settingsLink(_ page: Page) -> some View {
+        NavigationLink(value: page) {
+            Label(page.title, systemImage: page.symbol)
+        }
+    }
+
+    private func open(_ page: Page, request: Binding<Bool>) {
+        request.wrappedValue = false
+        path = [page]
+    }
+
+    @ViewBuilder
+    private func destination(for page: Page) -> some View {
+        switch page {
+        case .enterprise:
+            EnterpriseCertView()
+        case .certificates:
+            CertsView(manager: certManager)
+        default:
+            ScrollView {
+                VStack(spacing: 16) {
+                    settingsContent(for: page)
+                }
+                .padding(16)
+            }
+            .background(AppBackground())
+            .navigationTitle(page.title)
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    @ViewBuilder
+    private func settingsContent(for page: Page) -> some View {
+        switch page {
+        case .account:
+            accountSection
+        case .network:
+            tunnelSection
+            developerModeSection
+            anisetteSection
+                .onAppear {
+                    anisetteIsCustom = !engine.anisetteServers.contains { $0.address == engine.anisetteURL }
+                }
+            advancedSection
+        case .installation:
+            autoRefreshSection
+            downloadsSection
+            ignoredUpdatesSection
+        case .appearance:
+            appearanceSection
+            languageSection
+            soundsSection
+        case .tools:
+            toolsSection
+        case .log:
+            logSection
+        case .enterprise, .certificates:
+            EmptyView()
         }
     }
 
@@ -330,54 +403,6 @@ struct SettingsView: View {
             }
         }
     }
-    /// U-UI：企业证书区（签名段从原证书页搬到 EnterpriseCertView 后，
-    /// 设置页只留这一行摘要 + 推入链接；证书本身的表单全在那一页）。
-    private var enterpriseSection: some View {
-        settingsGroup(title: L("企业证书"), systemImage: "checkmark.seal") {
-            NavigationLink(destination: EnterpriseCertView(), isActive: enterpriseRequest) {
-                HStack(spacing: 12) {
-                    Image(systemName: "checkmark.seal")
-                        .foregroundStyle(Theme.accent2)
-                        .frame(width: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L("企业证书"))
-                            .font(.body)
-                        Text(enterpriseCertName)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.muted)
-                    }
-                    Spacer()
-                    if let exp = enterpriseCertExpiration {
-                        Text(exp.formatted(Date.FormatStyle(date: .abbreviated).locale(Localizer.locale)))
-                            .font(.footnote)
-                            .foregroundStyle(enterpriseCertExpirationSoon ? Theme.negative : Theme.muted)
-                    }
-                }
-            }
-        }
-    }
-
-    /// 企业证书是否就绪（表单里的 P12 + 描述文件 + 密码都在）。
-    private var enterpriseCertReady: Bool { EnterpriseCertStore.ready }
-
-    /// 企业证书摘要行第二行：证书名 / 描述文件名，哪个有写哪个，都没有写“未导入证书”。
-    private var enterpriseCertName: String {
-        if let name = EnterpriseCertStore.certInfo?.name, !name.isEmpty { return name }
-        if let name = EnterpriseCertStore.provisionInfo?.name, !name.isEmpty { return name }
-        return L("未导入证书")
-    }
-
-    /// 企业证书到期日（证书优先，空了退回描述文件）。
-    private var enterpriseCertExpiration: Date? {
-        EnterpriseCertStore.certInfo?.expiration ?? EnterpriseCertStore.provisionInfo?.expiration
-    }
-
-    /// 企业证书 30 天内到期就红字提醒。
-    private var enterpriseCertExpirationSoon: Bool {
-        guard let exp = enterpriseCertExpiration else { return false }
-        return exp.timeIntervalSinceNow < 30 * 24 * 3600
-    }
-
     /// U-UI：工具区（旧 ToolsView 的行，0.9.140 起 JIT 与 Sources 也回
     /// 到这里；Sideloaded apps → 应用 tab，下载 → 下载 tab，设置 →
     /// 本页，3 行去掉）。
@@ -395,9 +420,6 @@ struct SettingsView: View {
                 NavigationLink { JITView(manager: jitManager) } label: {
                     ToolRow(icon: "bolt.fill", color: Theme.badgeWarning, title: L("JIT"))
                 }
-                NavigationLink(destination: CertsView(manager: certManager), isActive: certRequest) {
-                    ToolRow(icon: "checkmark.seal", color: Theme.blue, title: L("Apple ID 证书"))
-                }
                 NavigationLink { EntitlementsView(manager: entitlementsManager) } label: {
                     ToolRow(icon: "checklist", color: Theme.badgeWarning, title: L("Entitlements"))
                 }
@@ -413,20 +435,6 @@ struct SettingsView: View {
                 }
             }
             webdavCard
-        }
-    }
-
-    /// U-UI：关于区（AboutView 本体不动；点行弹 sheet）。
-    private var aboutSection: some View {
-        settingsGroup(title: L("About"), systemImage: "info.circle") {
-            HStack {
-                Text(L("Version"))
-                Spacer()
-                Text(aboutVersionText)
-                    .foregroundStyle(Theme.muted)
-            }
-            Button(L("About")) { showingAbout = true }
-                .foregroundStyle(Theme.accent2)
         }
     }
 

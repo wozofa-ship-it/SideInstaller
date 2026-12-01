@@ -5785,6 +5785,7 @@ final class Engine {
                 let result = try await onDeviceQueue { try connect(quick) }
                 try Task.checkCancellation()
                 mode.dialEnded(opened: true)
+                mode.noteAutomaticMobileDataDial()
                 return result
             } catch {
                 mode.dialEnded(opened: false)
@@ -5802,9 +5803,7 @@ final class Engine {
 
         let mobileRefusal: DeviceConnection.TunnelError
         do {
-            let result = try await dial(quick: false)
-            mode.noteAutomaticMobileDataDial()
-            return result
+            return try await dial(quick: false)
         } catch let error as DeviceConnection.TunnelError where error.refusedOnMobileData {
             mobileRefusal = error
         }
@@ -5813,9 +5812,7 @@ final class Engine {
            UIApplication.shared.applicationState == .active,
            await switchToLocalDevVPNTunnel() {
             do {
-                let result = try await dial(quick: false)
-                mode.noteAutomaticMobileDataDial()
-                return result
+                return try await dial(quick: false)
             } catch let error as DeviceConnection.TunnelError where error.refusedOnMobileData {
                 log("LocalDevVPN dial refused too — falling back to the Airplane Mode sheet.")
             }

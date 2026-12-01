@@ -422,6 +422,22 @@ final class DeviceConnection {
         // RSD address, loopback, then these local interface addresses, all
         // within one shared timeout.
         let candidates = NetworkStatus.tunnelHostCandidates()
+        if findsMovedPort, !quickProbe, deviceIP != "127.0.0.1", NetworkStatus.links().mobileDataOnly {
+            // Some devices may expose the existing pairing listener locally.
+            // A TCP connection alone says nothing about the peer: require the
+            // pairing protocol and verify with the imported record before use.
+            let loopback = "127.0.0.1"
+            let port = movedListenerPort ?? Self.rsdPort
+            let tcp = NetworkStatus.probeConnect(host: loopback, port: port)
+            Engine.shared.log("Mobile Data Mode: local pairing listener probe on port \(port): \(tcp).")
+            if case .connected = tcp,
+               case .answered = PairingPortDiscovery.probe(deviceIP: loopback, port: port).result,
+               try dialRemotePairing(pairingFile, deviceIP: loopback, port: port,
+                                     hostname: hostname, candidates: [deviceIP] + candidates) == nil {
+                Engine.shared.log("Mobile Data Mode: loopback pairing verified and RSD is ready.")
+                return
+            }
+        }
         // L1 (0.9.195): restores the R-1 retry 0.9.123 added (6084055) and
         // the 0.9.139 upstream merge dropped — a refusal is retried, with a
         // ~2 s backoff and a fresh Bonjour lookup each round, instead of
