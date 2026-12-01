@@ -117,7 +117,7 @@ struct SettingsView: View {
     }
 
     private enum Page: Hashable {
-        case account, enterprise, certificates, network, installation, appearance, tools, log
+        case account, enterprise, certificates, network, installation, appearance, tools, storage, log
 
         var title: String {
             switch self {
@@ -128,6 +128,7 @@ struct SettingsView: View {
             case .installation: L("Install")
             case .appearance: L("Appearance")
             case .tools: L("Tools")
+            case .storage: L("Storage and maintenance")
             case .log: L("查看日志")
             }
         }
@@ -141,6 +142,7 @@ struct SettingsView: View {
             case .installation: "arrow.down.circle"
             case .appearance: "circle.lefthalf.filled"
             case .tools: "wrench.and.screwdriver"
+            case .storage: "internaldrive"
             case .log: "doc.text.magnifyingglass"
             }
         }
@@ -212,6 +214,7 @@ struct SettingsView: View {
                 settingsLink(.appearance)
             }
             Section {
+                settingsLink(.storage)
                 settingsLink(.tools)
                 settingsLink(.log)
                 Button { showingAbout = true } label: {
@@ -246,6 +249,8 @@ struct SettingsView: View {
             EnterpriseCertView()
         case .certificates:
             CertsView(manager: certManager)
+        case .storage:
+            StorageView()
         default:
             List {
                 settingsContent(for: page)
@@ -280,7 +285,7 @@ struct SettingsView: View {
             toolsSection
         case .log:
             logSection
-        case .enterprise, .certificates:
+        case .enterprise, .certificates, .storage:
             EmptyView()
         }
     }
