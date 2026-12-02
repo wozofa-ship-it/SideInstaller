@@ -10,6 +10,8 @@ final class LocalNetworkAuthorization {
     private var browser: NWBrowser?
     private var listener: NWListener?
     private var continuation: CheckedContinuation<Bool, Never>?
+    private var requestID: UUID?
+    private var timeoutWork: DispatchWorkItem?
     private var observers: [NSObjectProtocol] = []
 
     /// The browser is waiting with PolicyDenied.
@@ -33,56 +35,81 @@ final class LocalNetworkAuthorization {
     private let afterAlertGrace: TimeInterval = 4
 
     func request(timeout: TimeInterval = 60) async -> Bool {
-        await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-            self.continuation = cont
-
-            let params = NWParameters.tcp
-            params.includePeerToPeer = true
-
-            let listener = try? NWListener(using: params)
-            listener?.service = NWListener.Service(name: "SideInstallerProbe", type: probeType)
-            listener?.newConnectionHandler = { $0.cancel() }
-            listener?.stateUpdateHandler = { [weak self] state in
-                if case .failed = state {
-                    MainActor.assumeIsolated { self?.finish(false) }
+        guard requestID == nil, !Task.isCancelled else { return false }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard requestID == nil, !Task.isCancelled else {
+                    continuation.resume(returning: false)
+                    return
                 }
+                requestID = id
+                self.continuation = continuation
+                beginRequest(id: id, timeout: timeout)
             }
-            self.listener = listener
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.finish(false, id: id) }
+        }
+    }
 
-            let browser = NWBrowser(for: .bonjour(type: probeType, domain: nil), using: params)
-            browser.stateUpdateHandler = { [weak self] state in
-                MainActor.assumeIsolated { self?.browserChanged(state) }
-            }
-            browser.browseResultsChangedHandler = { [weak self] results, _ in
-                if !results.isEmpty {
-                    MainActor.assumeIsolated { self?.finish(true) }
-                }
-            }
-            self.browser = browser
+    private func beginRequest(id: UUID, timeout: TimeInterval) {
+        let params = NWParameters.tcp
+        params.includePeerToPeer = true
 
-            let center = NotificationCenter.default
-            observers = [
-                center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.appResigned() }
-                },
-                center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.appActivated() }
-                },
-            ]
-
-            listener?.start(queue: .main)
-            browser.start(queue: .main)
-
-            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
-                MainActor.assumeIsolated { self?.finish(false) }
+        let listener = try? NWListener(using: params)
+        listener?.service = NWListener.Service(name: "SideInstallerProbe", type: probeType)
+        listener?.newConnectionHandler = { $0.cancel() }
+        listener?.stateUpdateHandler = { [weak self] state in
+            if case .failed = state {
+                MainActor.assumeIsolated { self?.finish(false, id: id) }
             }
         }
+        self.listener = listener
+
+        let browser = NWBrowser(for: .bonjour(type: probeType, domain: nil), using: params)
+        browser.stateUpdateHandler = { [weak self] state in
+            MainActor.assumeIsolated {
+                guard let self, self.requestID == id else { return }
+                self.browserChanged(state)
+            }
+        }
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            if !results.isEmpty {
+                MainActor.assumeIsolated { self?.finish(true, id: id) }
+            }
+        }
+        self.browser = browser
+
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.requestID == id else { return }
+                    self.appResigned()
+                }
+            },
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.requestID == id else { return }
+                    self.appActivated()
+                }
+            },
+        ]
+
+        listener?.start(queue: .main)
+        browser.start(queue: .main)
+
+        let timeoutWork = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.finish(false, id: id) }
+        }
+        self.timeoutWork = timeoutWork
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: timeoutWork)
     }
 
     private func browserChanged(_ state: NWBrowser.State) {
         switch state {
         case .failed:
-            finish(false)
+            if let id = requestID { finish(false, id: id) }
         case let .waiting(error):
             // A denial arrives as waiting, not failed.
             guard case let .dns(code) = error, Int(code) == kDNSServiceErr_PolicyDenied else { return }
@@ -121,10 +148,11 @@ final class LocalNetworkAuthorization {
             awayForAlert = true
             return
         }
+        guard let id = requestID else { return }
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.policyDenied else { return }
-                self.finish(false)
+                self.finish(false, id: id)
             }
         }
         pendingDenial = work
@@ -136,14 +164,19 @@ final class LocalNetworkAuthorization {
         pendingDenial = nil
     }
 
-    private func finish(_ authorized: Bool) {
-        guard let cont = continuation else { return }
-        continuation = nil
-        cont.resume(returning: authorized)
+    private func finish(_ authorized: Bool, id: UUID) {
+        guard requestID == id, let continuation else { return }
+        requestID = nil
+        self.continuation = nil
+        timeoutWork?.cancel()
+        timeoutWork = nil
+        policyDenied = false
+        awayForAlert = false
         cancelDenial()
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers = []
         browser?.cancel(); browser = nil
         listener?.cancel(); listener = nil
+        continuation.resume(returning: authorized)
     }
 }

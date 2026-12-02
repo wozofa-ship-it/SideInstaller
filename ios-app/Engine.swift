@@ -591,7 +591,7 @@ final class Engine {
 
     /// True once the Local Network prompt has been raised this launch, so the
     /// imported-pairing path asks at most once.
-    @ObservationIgnored private var askedLocalNetwork = false
+    @ObservationIgnored private var confirmedLocalNetwork = false
 
     @ObservationIgnored private var pipelineTask: Task<Void, Never>?
 
@@ -1547,7 +1547,11 @@ final class Engine {
             try await pair()
         }
 
-        await ensureLocalNetworkForImportedPairing()
+        let checkPermissionAfterDial = reused && NetworkStatus.links().mobileDataOnly
+        if !checkPermissionAfterDial {
+            _ = await ensureLocalNetworkForImportedPairing()
+        }
+        try Task.checkCancellation()
 
         // Pairing is settled, so sign in while the link opens. Not sooner: Apple
         // sends its own 2FA alert to this iPhone before SideInstaller is asked
@@ -1555,8 +1559,16 @@ final class Engine {
         if signsInEarly { startBackgroundSignIn() }
 
         do {
-            try await connect()
+            do {
+                try await connect()
+            } catch where checkPermissionAfterDial && DeviceConnection.wasBlockedLocally(error) {
+                let allowed = await ensureLocalNetworkForImportedPairing()
+                try Task.checkCancellation()
+                guard allowed else { throw error }
+                try await connect()
+            }
         } catch {
+            try Task.checkCancellation()
             // From iOS 26.4 on, lockdownd hangs up on a lockdown-only file
             // through the loopback. Below iOS 27 the way on is a remote pairing
             // file made on a computer, which the guide walks through.
@@ -1619,17 +1631,19 @@ final class Engine {
     /// that step. Best-effort: if denied, the connect still runs and reports its
     /// own error.
     @MainActor
-    private func ensureLocalNetworkForImportedPairing() async {
-        guard !canSelfPair || importedPairingName != nil, !askedLocalNetwork else { return }
-        askedLocalNetwork = true
+    private func ensureLocalNetworkForImportedPairing() async -> Bool {
+        guard !canSelfPair || importedPairingName != nil else { return false }
+        guard !confirmedLocalNetwork else { return false }
         log("Checking Local Network permission — the device link needs it…")
-        // Held only for the call; the browser and listener die with it.
         let localNetwork = LocalNetworkAuthorization()
-        if await localNetwork.request(timeout: 8) {
+        let confirmed = await localNetwork.request(timeout: 8)
+        if confirmed {
+            confirmedLocalNetwork = true
             log("Local Network OK.")
-        } else {
+        } else if !Task.isCancelled {
             log("⚠️ Local Network didn't confirm. If the link won't open, turn it on in Settings › SideInstaller › Local Network.")
         }
+        return confirmed
     }
 
     @MainActor
