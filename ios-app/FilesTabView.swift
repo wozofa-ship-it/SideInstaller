@@ -582,10 +582,12 @@ struct FilesTabView: View {
 
     /// IPA 行显示名：解析出的 App 名优先，解析不到回落文件名去后缀。
     private func ipaDisplayName(_ item: LocalFileItem) -> String {
-        if let name = fileIPAInfo[item.url.path]?.name, !name.isEmpty {
-            return name
-        }
-        return (item.name as NSString).deletingPathExtension
+        let name = fileIPAInfo[item.url.path]?.name
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
+        if let name, !name.isEmpty { return name }
+        let stem = (item.name as NSString).deletingPathExtension
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
+        return stem.isEmpty ? item.name : stem
     }
 
     /// 这行 IPA 是不是某 App 续签用的源（行内角标 + 详情页同认）：
@@ -1399,37 +1401,28 @@ struct FilesTabView: View {
 
     private var fileHomeActions: some View {
         Section {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    importFileAction
-                    installIPAAction
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    importFileAction
-                    installIPAAction
-                }
+            fileHomeAction(L("导入文件"), icon: "plus.circle") { showImporter = true }
+            fileHomeAction(L("Install IPA"), icon: "square.and.arrow.down", action: openInstall)
+        }
+    }
+
+    private func fileHomeAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 0)
             }
-            .padding(.vertical, 3)
-            .controlSize(.large)
-        } header: {
-            Text(L("File actions"))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-    }
-
-    private var importFileAction: some View {
-        Button { showImporter = true } label: {
-            Label(L("导入文件"), systemImage: "plus")
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .buttonStyle(.borderedProminent)
-    }
-
-    private var installIPAAction: some View {
-        Button(action: openInstall) {
-            Label(L("Install IPA"), systemImage: "square.and.arrow.down")
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .buttonStyle(.bordered)
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -2194,7 +2187,9 @@ struct FilesTabView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(ipaDisplayName(item))
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
                             .lineLimit(1)
+                            .layoutPriority(1)
                         Text(ipaSecondLine(item))
                             .font(.caption)
                             .foregroundStyle(Theme.muted)

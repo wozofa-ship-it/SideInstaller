@@ -336,7 +336,6 @@ let chineseStrings: [String: String] = [
     "Includes documents, application support, caches and temporary files.": "统计文稿、应用支持文件、缓存和临时文件。",
     "Install IPA": "安装 IPA",
     "Install in progress": "正在安装",
-    "File actions": "文件操作",
     "Build number": "构建号",
     "The IPA is missing readable app metadata or its executable.": "IPA 缺少可读取的应用信息或可执行文件。",
     "The selected file is not a readable IPA archive.": "所选文件不是可读取的 IPA 压缩包。",
