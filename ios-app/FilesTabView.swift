@@ -133,46 +133,41 @@ enum AppFileLibrary {
             throw CocoaError(.fileReadNoPermission)
         }
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .isHiddenKey]
-        var unreadable: Error?
-        guard let walker = FileManager.default.enumerator(
-            at: directory,
-            includingPropertiesForKeys: Array(keys),
-            errorHandler: { _, error in
-                unreadable = error
-                return false
-            }
-        ) else { throw CocoaError(.fileReadNoPermission) }
-
+        let fileManager = FileManager.default
+        var pending = [directory]
         var folders: [URL] = []
         var occupied = Set<String>()
-        for case let url as URL in walker {
+
+        while let parent = pending.popLast() {
             try Task.checkCancellation()
-            let values = try url.resourceValues(forKeys: keys)
-            let path = url.standardizedFileURL.path
-            let parent = url.deletingLastPathComponent().standardizedFileURL.path
-            let relativePath = String(path.dropFirst(root.path.count + 1))
-            if values.isDirectory != true || values.isSymbolicLink == true {
-                occupied.insert(parent)
-                walker.skipDescendants()
-                continue
-            }
-            if parent == root.path, ["custom", "signed"].contains(url.lastPathComponent.lowercased()) {
-                // The managed root stays; its user-created descendants are eligible.
-                occupied.insert(parent)
-                continue
-            }
-            if values.isPackage == true || values.isHidden == true
-                || AppFileLibrary.protectedDeletionPath(relativePath) {
-                occupied.insert(parent)
-                walker.skipDescendants()
-            } else {
-                folders.append(url.standardizedFileURL)
+            let children = try fileManager.contentsOfDirectory(
+                at: parent, includingPropertiesForKeys: Array(keys)
+            )
+            for child in children {
+                let folder = child.standardizedFileURL
+                let values = try child.resourceValues(forKeys: keys)
+                guard values.isDirectory == true, values.isSymbolicLink != true else {
+                    occupied.insert(parent.path)
+                    continue
+                }
+                let relativePath = String(folder.path.dropFirst(root.path.count + 1))
+                let components = relativePath.split(separator: "/")
+                if components.count == 1, ["custom", "signed"].contains(folder.lastPathComponent.lowercased()) {
+                    // Keep the managed root while inspecting its user folders.
+                    occupied.insert(parent.path)
+                    pending.append(folder)
+                } else if values.isPackage == true || values.isHidden == true
+                            || protectedDeletionPath(relativePath) {
+                    occupied.insert(parent.path)
+                } else {
+                    folders.append(folder)
+                    pending.append(folder)
+                }
             }
         }
-        if let unreadable { throw unreadable }
         var empty: [URL] = []
-        // A child always has a longer path than its parent.
-        for folder in folders.sorted(by: { $0.path.count > $1.path.count }) {
+        // Walking the list in reverse visits every child before its parent.
+        for folder in folders.reversed() {
             if occupied.contains(folder.path) {
                 occupied.insert(folder.deletingLastPathComponent().path)
             } else {
