@@ -151,17 +151,20 @@ enum AppFileLibrary {
             let path = url.standardizedFileURL.path
             let parent = url.deletingLastPathComponent().standardizedFileURL.path
             let relativePath = String(path.dropFirst(root.path.count + 1))
-            if values.isDirectory != true || values.isSymbolicLink == true
-                || values.isPackage == true || values.isHidden == true
-                || url.lastPathComponent.hasPrefix(".") {
+            if values.isDirectory != true || values.isSymbolicLink == true {
                 occupied.insert(parent)
                 walker.skipDescendants()
-            } else if protectedDeletionPath(relativePath) {
+                continue
+            }
+            if parent == root.path, ["custom", "signed"].contains(url.lastPathComponent.lowercased()) {
+                // The managed root stays; its user-created descendants are eligible.
                 occupied.insert(parent)
-                // Custom and Signed are protected, but may contain user folders.
-                if !["custom", "signed"].contains(relativePath.lowercased()) {
-                    walker.skipDescendants()
-                }
+                continue
+            }
+            if values.isPackage == true || values.isHidden == true
+                || AppFileLibrary.protectedDeletionPath(relativePath) {
+                occupied.insert(parent)
+                walker.skipDescendants()
             } else {
                 folders.append(url.standardizedFileURL)
             }
