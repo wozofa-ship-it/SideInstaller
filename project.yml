@@ -13,8 +13,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.9.222"
-    CURRENT_PROJECT_VERSION: "217"
+    MARKETING_VERSION: "0.9.223"
+    CURRENT_PROJECT_VERSION: "218"
     SIDEINSTALLER_BUILD_CHANNEL: "stable"
     TARGETED_DEVICE_FAMILY: "1,2"
     # aws-lc-rs / idevice are arm64-only here; drop x86_64 sim slice.

@@ -4,6 +4,9 @@ import SwiftUI
 struct StorageView: View {
     @State private var usage: StorageUsage?
     @State private var scanning = false
+    @State private var clearing = false
+    @State private var confirmClearCache = false
+    @State private var cleanupError: String?
 
     var body: some View {
         List {
@@ -41,6 +44,16 @@ struct StorageView: View {
                     }
                     .monospacedDigit()
                 }
+                Section {
+                    Button(role: .destructive) { confirmClearCache = true } label: {
+                        if clearing {
+                            ProgressView(L("Clearing IPA information cache…"))
+                        } else {
+                            Label(L("Clear IPA information cache"), systemImage: "trash")
+                        }
+                    }
+                    .disabled(scanning || clearing)
+                }
             } else {
                 ProgressView(L("Calculating storage usage…"))
             }
@@ -49,7 +62,22 @@ struct StorageView: View {
         .navigationTitle(L("Storage and maintenance"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if usage == nil { await reload() } }
-        .refreshable { await reload() }
+        .refreshable { if !clearing { await reload() } }
+        .confirmationDialog(L("Clear IPA information cache"), isPresented: $confirmClearCache,
+                            titleVisibility: .visible) {
+            Button(L("Clear"), role: .destructive) { Task { await clearCache() } }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: {
+            Text(L("The app can rebuild this cache from your IPA files."))
+        }
+        .alert(L("Could not clear the cache"), isPresented: Binding(
+            get: { cleanupError != nil },
+            set: { if !$0 { cleanupError = nil } }
+        )) {
+            Button(L("OK"), role: .cancel) { cleanupError = nil }
+        } message: {
+            Text(cleanupError ?? "")
+        }
     }
 
     private func details(_ category: StorageUsage.Category, files: [StorageUsage.File]) -> some View {
@@ -70,6 +98,18 @@ struct StorageView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(category.title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func clearCache() async {
+        guard !scanning, !clearing else { return }
+        clearing = true
+        defer { clearing = false }
+        do {
+            try await Task.detached(priority: .utility) { try IPALibrary.clearAppInfoCache() }.value
+            await reload()
+        } catch {
+            cleanupError = error.localizedDescription
+        }
     }
 
     private func reload() async {

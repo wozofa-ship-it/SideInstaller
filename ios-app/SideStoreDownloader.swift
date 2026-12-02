@@ -2509,6 +2509,21 @@ extension IPALibrary {
     private static let appInfoDiskCacheURL: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("CZFAppInfoCache.json")
     private static var appInfoDiskLoaded = false
 
+    static func clearAppInfoCache() throws {
+        appInfoLock.lock()
+        defer { appInfoLock.unlock() }
+        if let url = appInfoDiskCacheURL {
+            do {
+                try FileManager.default.removeItem(at: url)
+            } catch let error as NSError where error.domain == NSCocoaErrorDomain
+                    && error.code == NSFileNoSuchFileError {
+                // iOS or an earlier cleanup already removed the cache.
+            }
+        }
+        appInfoCache.removeAll()
+        appInfoDiskLoaded = true
+    }
+
     private static func loadDiskAppInfoCacheIfNeeded() {
         appInfoLock.lock()
         defer { appInfoLock.unlock() }
