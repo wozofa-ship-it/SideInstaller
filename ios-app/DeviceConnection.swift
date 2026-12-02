@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SideInstallerFFI
 import Darwin
@@ -12,6 +13,23 @@ final class DeviceConnection {
     // idevice opaque handles import as OpaquePointer.
     private var adapter: OpaquePointer?
     private var handshake: OpaquePointer?
+    private struct PairingLinkIdentity: Equatable {
+        let host: String
+        let recordDigest: SHA256.Digest
+
+        init?(host: String, path: String) {
+            guard let file = FileHandle(forReadingAtPath: path) else { return nil }
+            defer { try? file.close() }
+            let limit = 4 * 1024 * 1024
+            guard let bytes = try? file.read(upToCount: limit + 1),
+                  !bytes.isEmpty, bytes.count <= limit else { return nil }
+            self.host = host
+            self.recordDigest = SHA256.hash(data: bytes)
+        }
+    }
+
+    private var pairingLinkIdentity: PairingLinkIdentity?
+
     /// Answers lockdownd's heartbeat while a CoreDeviceProxy tunnel is open,
     /// which iOS closes without it (`LockdownHeartbeat`). Nil on the RPPairing
     /// route, which doesn't go through lockdownd. Shared with any other
@@ -308,15 +326,18 @@ final class DeviceConnection {
     /// (`Engine.canMintLockdownRecord`).
     func connect(deviceIP: String, pairingFilePath: String, hostname: String = "SideInstaller",
                  allowLockdownMinting: Bool = true, quickProbe: Bool = false) throws {
-        // Mobile Data Mode keeps the tunnel open while it answers: a new one
-        // would be refused on mobile data alone. Only this iPhone's own, never
-        // another iPhone's (Side by Side, the one caller that can't mint).
-        if allowLockdownMinting, Self.keepsOpenTunnel, isConnected {
+        let requestedLink = allowLockdownMinting
+            ? PairingLinkIdentity(host: deviceIP, path: pairingFilePath) : nil
+        // A previously authenticated tunnel may survive a switch from Wi-Fi
+        // to cellular. Reuse it only for the same host and pairing record,
+        // and only after a new service request actually succeeds.
+        if let requestedLink, requestedLink == pairingLinkIdentity, isConnected,
+           Self.keepsOpenTunnel || NetworkStatus.links().mobileDataOnly {
             if tunnelAnswers() {
-                Engine.shared.log("Mobile Data Mode: reusing the tunnel that's open instead of opening a new one.")
+                Engine.shared.log("Mobile Data Mode: reused the verified device connection.")
                 return
             }
-            Engine.shared.log("Mobile Data Mode: the tunnel that was kept doesn't answer any more, so a new one is needed.")
+            Engine.shared.log("Mobile Data Mode: the existing connection no longer answers; opening a new one.")
         }
         let kind = PairingFileKind.of(path: pairingFilePath)
         guard kind.isUsable else {
@@ -355,6 +376,7 @@ final class DeviceConnection {
                                                pairingFilePath: pairingFilePath,
                                                hostname: hostname)
                 }
+                pairingLinkIdentity = requestedLink
                 return
             } catch {
                 // Report what the preferred route said, not the fallback's noise.
@@ -376,6 +398,7 @@ final class DeviceConnection {
         if canMintLockdownRecord {
             do {
                 try connectByMintingLockdownRecord(deviceIP: deviceIP, hostname: hostname)
+                pairingLinkIdentity = requestedLink
                 return
             } catch {
                 Engine.shared.log("Pairing with lockdown didn't open a tunnel either (\(error)).")
@@ -1043,6 +1066,7 @@ final class DeviceConnection {
     }
 
     func disconnect() {
+        pairingLinkIdentity = nil
         // End location simulation first; its handles use the tunnel.
         endLocationSimulation()
         debugHeartbeat?.stop()

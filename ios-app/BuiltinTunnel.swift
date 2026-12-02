@@ -257,6 +257,15 @@ enum BuiltinTunnel {
         return false
     }
 
+    @MainActor
+    static func isConnected() async -> Bool {
+        guard let managers = try? await NETunnelProviderManager.loadAllFromPreferences() else { return false }
+        return managers.contains {
+            ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerBundleID
+                && $0.connection.status == .connected
+        }
+    }
+
     /// 停掉内置隧道。调用方：企业回环安装前（隧道会干扰 installd 的
     /// localhost 连接，v65 实证）、pill 手动关、租约闲置停（SIDE-2）。
     /// 注意“企业安装不需要隧道”只对回环路成立——Engine 配对路的企业

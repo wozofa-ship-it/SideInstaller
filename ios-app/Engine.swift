@@ -5085,10 +5085,17 @@ final class Engine {
     /// caller then falls through to the Airplane Mode sheet.
     @MainActor
     private func switchToLocalDevVPNTunnel() async -> Bool {
+        guard await BuiltinTunnel.isConnected(), !Task.isCancelled,
+              NetworkStatus.links().mobileDataOnly else { return false }
         await BuiltinTunnel.stop(waitForDisconnect: true)
         guard !Task.isCancelled else { return false }
         refreshNetworkStatus()
-        return await tunnelUp(preferLocalDevVPN: true)
+        if await tunnelUp(preferLocalDevVPN: true) { return true }
+        if !Task.isCancelled, await BuiltinTunnel.startAndWait(timeout: 4) {
+            refreshNetworkStatus()
+            log("Restored the built-in tunnel after the LocalDevVPN handoff failed.")
+        }
+        return false
     }
 
     /// Start the RPPairing host; it reports back through the shared engine.
@@ -5881,7 +5888,8 @@ final class Engine {
             mobileRefusal = error
         }
 
-        if BuiltinTunnel.useBuiltinDirectly, localDevVPNInstalled,
+        if let action = MobileDataAction.current, !action.ended,
+           BuiltinTunnel.useBuiltinDirectly, localDevVPNInstalled,
            UIApplication.shared.applicationState == .active,
            await switchToLocalDevVPNTunnel() {
             do {
