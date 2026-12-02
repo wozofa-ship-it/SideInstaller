@@ -59,8 +59,28 @@ struct RootView: View {
     /// 证书 tab 拆掉（签名段 → 设置·企业证书页，应用库段 → 文件·应用文件夹库）；
     /// Install tab 拆掉（ContentView 变全屏 sheet，见 showInstallSheet）；
     /// Tools/About 两 tab 拆掉（行 → 设置·工具区 / 关于区）。
-    private enum Page: Hashable {
+    private enum Page: CaseIterable, Hashable {
         case files, apps, sources, downloads, settings
+
+        var title: String {
+            switch self {
+            case .files: L("File")
+            case .apps: L("Apps")
+            case .sources: L("Sources")
+            case .downloads: L("Download")
+            case .settings: L("Settings")
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .files: "folder"
+            case .apps: "square.grid.2x2"
+            case .sources: "storefront"
+            case .downloads: "arrow.down.circle"
+            case .settings: "gearshape"
+            }
+        }
 
         var wash: Backdrop.Level {
             // 工具 tab 的 .dark 随旧工具页一起没了；新列表页全是
@@ -130,7 +150,8 @@ struct RootView: View {
     @StateObject private var sideBySideManager = SideBySideManager()
     /// 证书页与文件页之间传递待签 IPA。
     @StateObject private var certWorkspace = CertWorkspace()
-    @State private var page: Page = .sources
+    @State private var page: Page = .files
+    @State private var showingKeyboard = false
     /// U-UI：安装页改全屏 sheet 后的开关（浮动 pill 与链接/分享入口共用）。
     @State private var showInstallSheet = false
     /// C31：2FA 弹着时安装页暂缓打开的待处理标志（反方向）。
@@ -157,41 +178,7 @@ struct RootView: View {
     @State private var shownSignInSheet: SignInSheet?
 
     var body: some View {
-        // `.tabItem`/`.tag` rather than iOS 18's `Tab`, to keep iOS 17.
-        // U-UI：五栏——文件 / 应用 / 源 / 下载 / 设置（截图顺序）。
-        // 图标全是仓内已用过的 SF Symbol（storefront 见 SideBySideView:86，
-        // square.grid.2x2 见 SideBySideView:2521，arrow.down.circle 见旧 Tools 行，
-        // gearshape 见旧 Tools 行，folder.fill 见旧文件 tab）。
-        TabView(selection: tabSelection) {
-            FilesTabView()
-                .blueTopBar()
-                .safeAreaInset(edge: .bottom, spacing: 0) { InstallShortcut(open: openInstallSheet) }
-                .tabItem { Label(L("File"), systemImage: "folder") }
-                .tag(Page.files)
-            NavigationStack { AppsView(manager: appsManager) }
-                .blueTopBar()
-                .safeAreaInset(edge: .bottom, spacing: 0) { InstallShortcut(open: openInstallSheet) }
-                .tabItem { Label(L("Apps"), systemImage: "square.grid.2x2") }
-                .tag(Page.apps)
-                .badge(appsManager.expiringSoon > 0 ? Text("\(appsManager.expiringSoon)") : nil)
-            NavigationStack { SourcesView() }
-                .blueTopBar()
-                .safeAreaInset(edge: .bottom, spacing: 0) { InstallShortcut(open: openInstallSheet) }
-                .tabItem { Label(L("Sources"), systemImage: "storefront") }
-                .tag(Page.sources)
-                // F-D (0.9.156): the Apps tab's expiring-soon badge, but for
-                // updates — 0 shows nothing, like the Apps tab.
-                .badge(sourcesManager.availableUpdateCount > 0 ? Text("\(sourcesManager.availableUpdateCount)") : nil)
-            NavigationStack { DownloadsListView() }
-                .blueTopBar()
-                .safeAreaInset(edge: .bottom, spacing: 0) { InstallShortcut(open: openInstallSheet) }
-                .tabItem { Label(L("Download"), systemImage: "arrow.down.circle") }
-                .tag(Page.downloads)
-            SettingsView(isTab: true, enterpriseRequest: $settingsEnterpriseRequest, logRequest: $settingsLogRequest, accountRequest: $settingsAccountRequest, certRequest: $settingsCertRequest)
-                .safeAreaInset(edge: .bottom, spacing: 0) { InstallShortcut(open: openInstallSheet) }
-                .tabItem { Label(L("Settings"), systemImage: "gearshape") }
-                .tag(Page.settings)
-        }
+        tabs
         .environmentObject(certWorkspace)
         // F-2 (0.9.179): the share-in certificate choice sheet.
         .modifier(SigningChoiceSheetModifier())
@@ -398,6 +385,102 @@ struct RootView: View {
         case .team(let question):   engine.cancelTeamQuestion(question)
         case nil:                   break
         }
+    }
+
+    private var tabs: some View {
+        TabView(selection: tabSelection) {
+            FilesTabView(openInstall: openInstallSheet)
+                .toolbar(.hidden, for: .tabBar)
+                .tabItem { Label(Page.files.title, systemImage: Page.files.symbol) }
+                .tag(Page.files)
+            NavigationStack { AppsView(manager: appsManager) }
+                .toolbar(.hidden, for: .tabBar)
+                .tabItem { Label(Page.apps.title, systemImage: Page.apps.symbol) }
+                .tag(Page.apps)
+            NavigationStack { SourcesView() }
+                .toolbar(.hidden, for: .tabBar)
+                .tabItem { Label(Page.sources.title, systemImage: Page.sources.symbol) }
+                .tag(Page.sources)
+            NavigationStack { DownloadsListView() }
+                .toolbar(.hidden, for: .tabBar)
+                .tabItem { Label(Page.downloads.title, systemImage: Page.downloads.symbol) }
+                .tag(Page.downloads)
+            SettingsView(isTab: true, enterpriseRequest: $settingsEnterpriseRequest,
+                         logRequest: $settingsLogRequest, accountRequest: $settingsAccountRequest,
+                         certRequest: $settingsCertRequest)
+                .toolbar(.hidden, for: .tabBar)
+                .tabItem { Label(Page.settings.title, systemImage: Page.settings.symbol) }
+                .tag(Page.settings)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !showingKeyboard { tabBar }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            showingKeyboard = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            showingKeyboard = false
+        }
+    }
+
+    private var tabBar: some View {
+        VStack(spacing: 0) {
+            InstallShortcut(open: openInstallSheet)
+            Divider()
+            HStack(spacing: 4) {
+                ForEach(Page.allCases, id: \.self) { destination in
+                    tabButton(destination)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+        }
+        .background(Color(uiColor: .systemBackground))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func tabButton(_ destination: Page) -> some View {
+        let selected = page == destination
+        let badge = destination == .apps ? appsManager.expiringSoon :
+            (destination == .sources ? sourcesManager.availableUpdateCount : 0)
+        return Button {
+            tabSelection.wrappedValue = destination
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: destination.symbol)
+                    .font(.system(size: 19, weight: selected ? .semibold : .regular))
+                    .frame(height: 23)
+                    .overlay(alignment: .topTrailing) {
+                        if badge > 0 {
+                            Text(badge > 99 ? "99+" : "\(badge)")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(Color(uiColor: .systemBackground))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 2)
+                                .background(Color(uiColor: .label), in: Capsule())
+                                .alignmentGuide(.trailing) { $0[.trailing] - 13 }
+                                .accessibilityHidden(true)
+                        }
+                    }
+                Text(destination.title)
+                    .font(.caption2.weight(selected ? .semibold : .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(selected ? Theme.accent : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 51)
+            .background(alignment: .center) {
+                if selected {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(Theme.accent.opacity(0.12))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(destination.title)
+        .accessibilityValue(badge > 0 ? String(badge) : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// The tab selection, ticking as the user changes tab.
@@ -813,7 +896,8 @@ private struct InstallShortcut: View {
                     } else {
                         Image(systemName: engine.finished ? "checkmark.circle.fill" : "exclamationmark.circle")
                     }
-                    Text(L("Install"))
+                    Text(engine.isRunning ? L("Install in progress") :
+                            (engine.finished ? L("Installed") : L("Install stopped")))
                     Spacer()
                     Image(systemName: "chevron.up")
                         .font(.caption.weight(.semibold))

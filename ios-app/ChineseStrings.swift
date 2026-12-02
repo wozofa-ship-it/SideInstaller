@@ -334,6 +334,8 @@ let chineseStrings: [String: String] = [
     "Calculating storage usage…": "正在统计存储占用…",
     "Some files could not be read. Sizes may be incomplete.": "部分文件无法读取，占用统计可能不完整。",
     "Includes documents, application support, caches and temporary files.": "统计文稿、应用支持文件、缓存和临时文件。",
+    "Install IPA": "安装 IPA",
+    "Install in progress": "正在安装",
     "Refresh": "刷新",
     "Load certificates": "加载证书",
     "%d certificate(s)": "%d 个证书",

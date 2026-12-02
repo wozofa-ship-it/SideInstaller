@@ -141,6 +141,12 @@ enum AppFileLibrary {
 /// 文件页：管理 App 沙盒 Documents 里的文件——导入、分享、删除，
 /// IPA 可以直接去企业证书签名或（已签名的）直接安装。
 struct FilesTabView: View {
+    let openInstall: () -> Void
+
+    init(openInstall: @escaping () -> Void) {
+        self.openInstall = openInstall
+    }
+
     // 文件页企业安装走 Engine 配对链路（v68 回退，证书页同款）：
     // 这里重新观察 Engine（v63 曾拿掉，v68 拿回来，只为企业已
     // 签名安装；安装 tab 的 ID 线与文件页仍是各认各次安装的状
@@ -1143,11 +1149,13 @@ struct FilesTabView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button { showImporter = true } label: {
-                        Image(systemName: "plus")
+                if !currentDir.isEmpty || fileView != .files || selecting || !fileSearchText.isEmpty {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button { showImporter = true } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel(L("导入文件"))
                     }
-                    .accessibilityLabel(L("导入文件"))
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     fileMenu
@@ -1371,6 +1379,9 @@ struct FilesTabView: View {
         let renewalByBundleID = Dictionary(renewalSources.map { ($0.bundleID, $0) },
                                            uniquingKeysWith: { first, _ in first })
         return List {
+            if currentDir.isEmpty, !selecting, fileSearchText.isEmpty {
+                fileHomeActions
+            }
             filesBranchContent(partition: partition,
                                renewalByPath: renewalByPath,
                                renewalByBundleID: renewalByBundleID)
@@ -1384,6 +1395,17 @@ struct FilesTabView: View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(12)
         .refreshable { refreshFiles() }
+    }
+
+    private var fileHomeActions: some View {
+        Section {
+            Button { showImporter = true } label: {
+                Label(L("导入文件"), systemImage: "plus.circle")
+            }
+            Button(action: openInstall) {
+                Label(L("Install IPA"), systemImage: "square.and.arrow.down")
+            }
+        }
     }
 
     @ViewBuilder
@@ -2051,11 +2073,6 @@ struct FilesTabView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
-            if fileTab == .unsigned {
-                Button(L("导入文件")) { showImporter = true }
-                    .buttonStyle(.borderless)
-                    .font(.subheadline.weight(.semibold))
-            }
         }
         .padding(.vertical, 4)
     }
