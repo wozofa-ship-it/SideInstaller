@@ -346,6 +346,8 @@ let chineseStrings: [String: String] = [
     "Clearing IPA information cache…": "正在清理 IPA 信息缓存…",
     "The app can rebuild this cache from your IPA files.": "应用可从 IPA 文件重新生成这份缓存。",
     "Could not clear the cache": "无法清理缓存",
+    "File options": "文件选项",
+    "More actions": "更多操作",
     "Refresh": "刷新",
     "Load certificates": "加载证书",
     "%d certificate(s)": "%d 个证书",

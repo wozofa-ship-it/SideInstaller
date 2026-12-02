@@ -584,7 +584,15 @@ struct FilesTabView: View {
     private func ipaDisplayName(_ item: LocalFileItem) -> String {
         let name = fileIPAInfo[item.url.path]?.name
             .trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
-        if let name, !name.isEmpty { return name }
+        if let name, name.unicodeScalars.contains(where: { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .format, .nonspacingMark, .enclosingMark, .spaceSeparator,
+                 .lineSeparator, .paragraphSeparator, .privateUse, .unassigned:
+                return false
+            default:
+                return !scalar.properties.isDefaultIgnorableCodePoint && scalar.value != 0x2800
+            }
+        }) { return name }
         let stem = (item.name as NSString).deletingPathExtension
             .trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters))
         return stem.isEmpty ? item.name : stem
@@ -1401,7 +1409,7 @@ struct FilesTabView: View {
 
     private var fileHomeActions: some View {
         Section {
-            fileHomeAction(L("导入文件"), icon: "plus.circle") { showImporter = true }
+            fileHomeAction(L("导入文件"), icon: "plus") { showImporter = true }
             fileHomeAction(L("Install IPA"), icon: "square.and.arrow.down", action: openInstall)
         }
     }
@@ -1423,6 +1431,7 @@ struct FilesTabView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
     }
 
     @ViewBuilder
@@ -1778,11 +1787,10 @@ struct FilesTabView: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.title3)
-                // 参考图：顶栏是蓝的，菜单标得是白色（原来 Theme.accent
-                // 的蓝在蓝底上看不清）。
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
         }
+        .accessibilityLabel(L("File options"))
     }
 
     /// 文件页顶栏：只留标题 + 切栏 + 搜索（轻松签文件列表式紧凑顶栏）；
@@ -1802,81 +1810,95 @@ struct FilesTabView: View {
         let visibleIDs = visibleSelectableIDs(partition: partition)
         let allSelected = !visibleIDs.isEmpty && visibleIDs == selection
         let busy = opBusy || batchInstallTask != nil
-        return PanelCard {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(L("已选 %d 个", selection.count))
-                        .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 8)
-                    Button(allSelected ? L("取消全选") : L("Select all")) {
-                        CZFHaptics.impact()
-                        selection = allSelected ? [] : visibleIDs
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(busy || visibleIDs.isEmpty)
+        let canInstall = !selectionIPAs.isEmpty && !busy
+        let canManage = !selection.isEmpty && !busy
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Text(L("已选 %d 个", selection.count))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 0)
+                Button(allSelected ? L("取消全选") : L("Select all")) {
+                    CZFHaptics.impact()
+                    selection = allSelected ? [] : visibleIDs
                 }
+                .buttonStyle(.borderless)
+                .font(.subheadline)
+                .frame(minHeight: 44)
+                .disabled(busy || visibleIDs.isEmpty)
+            }
 
-                if batchInstallTask == nil {
-                    HStack {
-                        Button { installSelection() } label: {
-                            Label(L("安装所选"), systemImage: "square.and.arrow.down")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(selectionIPAs.isEmpty || busy)
-                        Spacer(minLength: 8)
-                        Menu {
-                            Button { selection.removeAll() } label: {
-                                Label(L("取消全选"), systemImage: "checkmark.circle")
-                            }
-                            Button { showMoveSelectionSheet = true } label: {
-                                Label(L("移动"), systemImage: "folder")
-                            }
-                            Button { zipSelection() } label: {
-                                Label(L("压缩成 ZIP"), systemImage: "archivebox")
-                            }
-                            Button(role: .destructive) { pendingDeleteSelection = selection } label: {
-                                Label(L("删除所选"), systemImage: "trash")
-                            }
-                        } label: {
-                            if opBusy {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Image(systemName: "ellipsis.circle")
-                                    .font(.title3)
-                            }
-                        }
-                        .accessibilityLabel(L("文件管理"))
-                        .disabled(selection.isEmpty || busy)
+            if batchInstallTask == nil {
+                HStack(spacing: 10) {
+                    Button { installSelection() } label: {
+                        selectionActionLabel(L("安装所选"), icon: "square.and.arrow.down")
                     }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(canInstall ? Theme.accent : Color.secondary)
+                    .disabled(!canInstall)
+
+                    Menu {
+                        Button { selection.removeAll() } label: {
+                            Label(L("取消全选"), systemImage: "checkmark.circle")
+                        }
+                        Button { showMoveSelectionSheet = true } label: {
+                            Label(L("移动"), systemImage: "folder")
+                        }
+                        Button { zipSelection() } label: {
+                            Label(L("压缩成 ZIP"), systemImage: "archivebox")
+                        }
+                        Button(role: .destructive) { pendingDeleteSelection = selection } label: {
+                            Label(L("删除所选"), systemImage: "trash")
+                        }
+                    } label: {
+                        selectionActionLabel(L("More actions"), icon: "ellipsis")
+                            .foregroundStyle(canManage ? Color.primary : Color.secondary)
+                    }
+                    .disabled(!canManage)
                 }
-                // F2：批量安装进行中——第几个/共几个 + 当次安装进度 +
-                // 取消（取消同时停掉批量 Task 与当次安装，见
-                // cancelBatchInstall；Install pill 同款进度也在跑）。
-                if let current = batchInstallCurrent {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text(L("正在安装第 %d/%d 个：%@", batchInstallIndex, batchInstallTotal, current))
+            }
+            // F2：批量安装进行中——第几个/共几个 + 当次安装进度 +
+            // 取消（取消同时停掉批量 Task 与当次安装，见
+            // cancelBatchInstall；Install pill 同款进度也在跑）。
+            if let current = batchInstallCurrent {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text(L("正在安装第 %d/%d 个：%@", batchInstallIndex, batchInstallTotal, current))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.muted)
+                    if engine.installProgress > 0 {
+                        Text("(\(Int(engine.installProgress * 100))%)")
                             .font(.footnote)
                             .foregroundStyle(Theme.muted)
-                        if engine.installProgress > 0 {
-                            Text("(\(Int(engine.installProgress * 100))%)")
-                                .font(.footnote)
-                                .foregroundStyle(Theme.muted)
-                        }
-                        Spacer()
-                        // F-2 (0.9.175): Skip next to Cancel — 全部更新
-                        // 的进度行同款：慢的一项不再逼着整批取消（剩下
-                        // 的会成“剩余”）或干等。`batchInstallCurrent` 从
-                        // 循环头立到整批结束，间隙里点的 Skip 由循环头
-                        // 的分支认领，跳过下一项。
-                        Button(L("Skip")) { skipCurrentBatchInstall() }
-                            .font(.footnote)
-                        Button(L("取消安装")) { cancelBatchInstall() }
-                            .font(.footnote)
                     }
+                    Spacer()
+                    // F-2 (0.9.175): Skip next to Cancel — 全部更新
+                    // 的进度行同款：慢的一项不再逼着整批取消（剩下
+                    // 的会成“剩余”）或干等。`batchInstallCurrent` 从
+                    // 循环头立到整批结束，间隙里点的 Skip 由循环头
+                    // 的分支认领，跳过下一项。
+                    Button(L("Skip")) { skipCurrentBatchInstall() }
+                        .font(.footnote)
+                    Button(L("取消安装")) { cancelBatchInstall() }
+                        .font(.footnote)
                 }
             }
         }
+    }
+
+    private func selectionActionLabel(_ title: String, icon: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .accessibilityHidden(true)
+            Text(title)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 9))
+        .contentShape(Rectangle())
     }
 
     /// B-4 (0.9.189)：当前可见的可选项 id——与 filesBranchContent
