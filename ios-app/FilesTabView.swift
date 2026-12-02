@@ -316,6 +316,8 @@ struct FilesTabView: View {
     /// that slot. The destination waits with it until the user answers.
     @State private var pendingMoveItem: LocalFileItem?
     @State private var pendingMoveDestDir = ""
+    @State private var pendingMoveBatch: [LocalFileItem] = []
+    @State private var batchMoveDestination: String?
     /// 批量删除待确认（工具栏“删除所选”点后先弹确认，带数量）。
     @State private var pendingDeleteSelection: Set<String> = []
     @State private var emptyFoldersToDelete: [URL] = []
@@ -597,7 +599,9 @@ struct FilesTabView: View {
         let isExpanded = !items.isEmpty && (expanded.wrappedValue || !fileSearchText.isEmpty)
         return Section {
             Button {
+                guard fileSearchText.isEmpty else { return }
                 expanded.wrappedValue.toggle()
+                if !expanded.wrappedValue { selection.subtract(items.map(\.id)) }
             } label: {
                 HStack(spacing: 12) {
                     Label(L("Folder"), systemImage: "folder")
@@ -631,7 +635,9 @@ struct FilesTabView: View {
         let expanded = systemFilesExpanded || !fileSearchText.isEmpty
         return Section {
             Button {
+                guard fileSearchText.isEmpty else { return }
                 systemFilesExpanded.toggle()
+                if !systemFilesExpanded { selection.subtract(items.map(\.id)) }
             } label: {
                 HStack(spacing: 12) {
                     Label(L("系统文件"), systemImage: "gearshape")
@@ -1233,7 +1239,15 @@ struct FilesTabView: View {
                 }
             }
             .toolbar {
-                if !currentDir.isEmpty || fileView != .files || selecting || !fileSearchText.isEmpty {
+                if selecting {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button(L("Done")) {
+                            selection.removeAll()
+                            selecting = false
+                        }
+                        .disabled(opBusy || batchInstallTask != nil)
+                    }
+                } else if !currentDir.isEmpty || fileView != .files || !fileSearchText.isEmpty {
                     ToolbarItem(placement: .navigationBarLeading) {
                         Button { showImporter = true } label: {
                             Image(systemName: "plus")
@@ -1265,6 +1279,10 @@ struct FilesTabView: View {
         }
         .onChange(of: fileSearchText) { _, _ in selection.removeAll() }
         .onChange(of: fileTypeFilter) { _, _ in selection.removeAll() }
+        .onChange(of: fileView) { _, _ in
+            selection.removeAll()
+            selecting = false
+        }
         .onReceive(NotificationCenter.default.publisher(for: Engine.downloadsChanged)) { _ in
             refreshFiles()
         }
@@ -1310,15 +1328,20 @@ struct FilesTabView: View {
         // 同例：标题带文件名，确认才动）。
         .alert(L("移动“%@”？", pendingMoveItem?.name ?? ""), isPresented: Binding(
             get: { pendingMoveItem != nil },
-            set: { if !$0 { pendingMoveItem = nil } }
+            set: { if !$0 { clearPendingMove() } }
         )) {
             Button(L("Move")) {
-                if let item = pendingMoveItem {
-                    moveItemToFolder(item, pendingMoveDestDir, confirmed: true)
+                let item = pendingMoveItem
+                let batch = pendingMoveBatch
+                let destination = pendingMoveDestDir
+                clearPendingMove()
+                if !batch.isEmpty {
+                    moveSelectedItems(batch, to: destination)
+                } else if let item {
+                    moveItemToFolder(item, destination, confirmed: true)
                 }
-                pendingMoveItem = nil
             }
-            Button(L("Cancel"), role: .cancel) { pendingMoveItem = nil }
+            Button(L("Cancel"), role: .cancel) { clearPendingMove() }
         } message: {
             Text(L("This is the IPA on the Install tab. Moving it empties that slot — install it from its new folder instead."))
         }
@@ -1426,7 +1449,11 @@ struct FilesTabView: View {
             moveSheetContent(item: item)
         }
         // F4 (0.9.154): the batch-move sheet (see moveSelectionSheetContent).
-        .sheet(isPresented: $showMoveSelectionSheet) {
+        .sheet(isPresented: $showMoveSelectionSheet, onDismiss: {
+            guard let destination = batchMoveDestination else { return }
+            batchMoveDestination = nil
+            moveSelectionToFolder(destination)
+        }) {
             moveSelectionSheetContent()
         }
         .confirmationDialog(installChoiceRecord?.appName ?? "", isPresented: Binding(
@@ -2402,8 +2429,10 @@ struct FilesTabView: View {
             files = result.files
             availableSpace = result.space
             signedRecords = result.records
-            selection.formIntersection(Set(result.files.map(\.id)))
             resetCurrentDirIfNeeded()
+            if !selection.isEmpty {
+                selection.formIntersection(visibleSelectableIDs(partition: filePartition))
+            }
         }
     }
 
@@ -2604,8 +2633,8 @@ struct FilesTabView: View {
                         ForEach(moveSelectionDestinations, id: \.dir) { dest in
                             PanelCard(padding: 16) {
                                 Button {
+                                    batchMoveDestination = dest.dir
                                     showMoveSelectionSheet = false
-                                    moveSelectionToFolder(dest.dir)
                                 } label: {
                                     HStack {
                                         Image(systemName: dest.dir.isEmpty ? "house" : "folder")
@@ -2636,7 +2665,8 @@ struct FilesTabView: View {
     /// folder one of the items can't go into (itself, its child, or the
     /// folder it already sits in).
     private var moveSelectionDestinations: [(dir: String, name: String)] {
-        let items = files.filter { selection.contains($0.id) }
+        let selected = selection.intersection(visibleSelectableIDs(partition: filePartition))
+        let items = files.filter { selected.contains($0.id) }
         guard let first = items.first else { return [] }
         var common = moveDestinations(for: first)
         for item in items.dropFirst() {
@@ -2646,31 +2676,49 @@ struct FilesTabView: View {
         return common
     }
 
-    /// F4 (0.9.154): move every selected file/folder to one destination,
-    /// reusing the single-item move (same guards, same refusal) and
-    /// reporting the failures by name at the end instead of the last
-    /// item's message. `moveItemToFolder` reports through opMessage /
-    /// opFailed, so each item's verdict is read back before the next
-    /// item overwrites it; the selection clears like deleteSelection's.
+    private func clearPendingMove() {
+        pendingMoveItem = nil
+        pendingMoveBatch = []
+        pendingMoveDestDir = ""
+    }
+
     private func moveSelectionToFolder(_ destDir: String) {
-        let items = files.filter { selection.contains($0.id) }
+        guard !opBusy, batchInstallTask == nil else { return }
+        let selected = selection.intersection(visibleSelectableIDs(partition: filePartition))
+        let items = files.filter { selected.contains($0.id) }
         guard !items.isEmpty else { return }
+        if let currentImport = IPALibrary.customImport()?.url,
+           let item = items.first(where: { !$0.isDirectory && $0.url == currentImport }) {
+            pendingMoveItem = item
+            pendingMoveDestDir = destDir
+            pendingMoveBatch = items
+            return
+        }
+        moveSelectedItems(items, to: destDir)
+    }
+
+    private func moveSelectedItems(_ items: [LocalFileItem], to destDir: String) {
+        guard !opBusy, batchInstallTask == nil else { return }
         var moved = 0
+        var customSlotChanged = false
         var failedNames: [String] = []
-        // B-2 (0.9.166): one of the items waits on the move confirmation —
-        // it counts as neither moved nor failed, and the batch summary waits
-        // for the answer (the confirmed move reports for itself).
-        var pendingConfirmation = false
         for item in items {
             opMessage = nil
             opFailed = false
-            moveItemToFolder(item, destDir)
-            if pendingMoveItem != nil { pendingConfirmation = true; continue }
-            if opFailed { failedNames.append(item.name) } else { moved += 1 }
+            moveItemToFolder(item, destDir, confirmed: true, refreshAfterMove: false)
+            if opFailed {
+                failedNames.append(item.name)
+            } else {
+                moved += 1
+                if !item.isDirectory, item.isIPA, item.relativeDir == "Custom" || destDir == "Custom" {
+                    customSlotChanged = true
+                }
+            }
         }
+        if moved > 0 { refreshAfterFileMove() }
+        if customSlotChanged { engine.refreshCustomIPA() }
         selection = []
         selecting = false
-        guard !pendingConfirmation else { return }
         if failedNames.isEmpty {
             opMessage = L("已移动 %d 个。", moved)
             opFailed = false
@@ -2707,7 +2755,8 @@ struct FilesTabView: View {
     /// 清单下次 load 会自动滤掉无文件记录，不用这里手动删。
     /// B-2 (0.9.166)：`confirmed` 只给确认框的回调用——第一次遇到当前
     /// 导入 IPA 先弹确认不移动，点了确认才带着它再走一遍。
-    private func moveItemToFolder(_ item: LocalFileItem, _ destDir: String, confirmed: Bool = false) {
+    private func moveItemToFolder(_ item: LocalFileItem, _ destDir: String,
+                                  confirmed: Bool = false, refreshAfterMove: Bool = true) {
         let root = IPALibrary.documentsDir
         let parent = destDir.isEmpty ? root : root.appendingPathComponent(destDir)
         let dest = parent.appendingPathComponent(item.name)
@@ -2750,13 +2799,10 @@ struct FilesTabView: View {
             if item.isInSignedDir || destDir == "Signed" || destDir.hasPrefix("Signed/") {
                 SignedIPAStore.updatePath(from: item.url, to: dest)
             }
-            refreshFiles()
-            // B-4：移动后刷新续签缓存与应用库列表，角标立即跟新位置。
-            renewalSources = RenewalSourceStore.load()
-            refreshUnsignedIPAs()
+            if refreshAfterMove { refreshAfterFileMove() }
             // B-2 (0.9.166)：槽位跟 Custom/ 里最新的 .ipa 走——移出（或
             // 移进）Custom/ 都会改它，安装页标签立即刷新，不等下次导入。
-            if !item.isDirectory, item.isIPA,
+            if refreshAfterMove, !item.isDirectory, item.isIPA,
                (item.relativeDir == "Custom" || destDir == "Custom") {
                 engine.refreshCustomIPA()
             }
@@ -2766,6 +2812,12 @@ struct FilesTabView: View {
             opMessage = error.localizedDescription
             opFailed = true
         }
+    }
+
+    private func refreshAfterFileMove() {
+        refreshFiles()
+        renewalSources = RenewalSourceStore.load()
+        refreshUnsignedIPAs()
     }
 
     /// 复制文件/文件夹（轻松签复制同款）：同目录下起不重名的新名字，
