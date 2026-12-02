@@ -4384,6 +4384,7 @@ private struct FileDetailSheet: View {
     @State private var parsedInfo: IPALibrary.AppInfo? = nil
     /// F-3 (0.9.163): the IPA's SHA-256 hex, hashed off the main thread
     /// once the sheet opens — nil until it lands.
+    @State private var architectureNames: [String]?
     @State private var sha256: String? = nil
     /// F-2 (0.9.167): the IPA's entitlement keys from its
     /// `embedded.mobileprovision` — nil until the background parse lands,
@@ -4451,6 +4452,10 @@ private struct FileDetailSheet: View {
                                 if !info.bundleID.isEmpty {
                                     Divider()
                                     detailRow(L("Bundle ID"), info.bundleID)
+                                }
+                                if let architectureNames {
+                                    Divider()
+                                    detailRow(L("Executable architecture"), architectureNames.joined(separator: ", "))
                                 }
                                 if let minOS = info.minOS, !minOS.isEmpty {
                                     Divider()
@@ -4567,6 +4572,12 @@ private struct FileDetailSheet: View {
                     // Sendable value); the row itself stays on this side.
                     let url = item.url
                     parsedInfo = await Task.detached { IPALibrary.appInfo(at: url) }.value
+                }
+                if item.isIPA, architectureNames == nil {
+                    let url = item.url
+                    architectureNames = await Task.detached(priority: .utility) {
+                        IPALibrary.appArchitectureNames(inIPA: url)
+                    }.value
                 }
                 // F-3 (0.9.163): the SHA-256, hashed off the main thread —
                 // a big IPA takes a moment, and `sha256(of:)` already

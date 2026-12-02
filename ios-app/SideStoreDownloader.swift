@@ -2596,14 +2596,27 @@ extension IPALibrary {
                        minOS: dict["MinimumOSVersion"] as? String)
     }
 
-    /// Read the package metadata and confirm that its executable is present.
-    /// This only inspects the ZIP directory and the main application's plist.
+    /// Read the app metadata and executable header without extracting the package.
     static func validateInstallArchive(at url: URL) throws -> AppInfo {
-        guard looksLikeIPA(url) else { throw ImportError.notAnIPA }
-        guard let handle = try? FileHandle(forReadingFrom: url),
+        guard looksLikeIPA(url),
               let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int,
-              size >= 22 else { throw ImportError.notAnIPA }
+              let handle = try? FileHandle(forReadingFrom: url) else { throw ImportError.notAnIPA }
         defer { try? handle.close() }
+        guard let app = installArchiveApp(in: handle, size: size) else {
+            throw EngineError.message(L("The IPA is missing readable app metadata or its executable."))
+        }
+        if app.platform == "iphonesimulator" {
+            throw EngineError.message(L("This IPA was built for the iOS simulator."))
+        }
+        if let prefix = executablePrefixData(app.binary, from: handle, byteCount: 4096),
+           let architectures = executableCPUTypes(prefix),
+           !architectures.contains(0x0100_000c) {
+            throw EngineError.message(L("The IPA does not contain an ARM64 executable for iPhone or iPad."))
+        }
+        return app.info
+    }
+
+    private static func installArchiveApp(in handle: FileHandle, size: Int) -> (info: AppInfo, binary: ZipEntry, platform: String?)? {
         guard let directory = centralDirectory(handle, fileSize: size),
               let entry = mainInfoPlist(in: directory),
               let raw = contents(of: entry, handle),
@@ -2611,10 +2624,13 @@ extension IPALibrary {
               let dict = plist as? [String: Any],
               let info = appInfo(from: dict),
               let executable = executablePath(for: entry, info: dict),
-              directory.contains(where: { $0.name == executable && $0.uncompressedSize > 0 }) else {
-            throw EngineError.message(L("The IPA is missing readable app metadata or its executable."))
+              let binary = directory.first(where: { $0.name == executable && $0.uncompressedSize > 0 }) else {
+            return nil
         }
-        return info
+        let supportedPlatforms = dict["CFBundleSupportedPlatforms"] as? [String]
+        let platform = (dict["DTPlatformName"] as? String)?.lowercased()
+            ?? supportedPlatforms?.first?.lowercased()
+        return (info, binary, platform)
     }
 
     /// The .app's icon PNG bytes, or nil. Reads only the central directory
@@ -3039,8 +3055,12 @@ extension IPALibrary {
               let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let directory = centralDirectory(handle, fileSize: size),
-              let entry = directory.first(where: { $0.name == entryName }),
-              entry.uncompressedSize > 0,
+              let entry = directory.first(where: { $0.name == entryName }) else { return nil }
+        return executablePrefixData(entry, from: handle, byteCount: byteCount)
+    }
+
+    private static func executablePrefixData(_ entry: ZipEntry, from handle: FileHandle, byteCount: Int) -> Data? {
+        guard entry.uncompressedSize > 0,
               let start = dataOffset(of: entry, handle),
               (try? handle.seek(toOffset: UInt64(start))) != nil else { return nil }
         switch entry.method {
@@ -3051,6 +3071,50 @@ extension IPALibrary {
         case 8:
             guard entry.compressedSize > 0 else { return nil }
             return inflatePrefix(entry.compressedSize, from: handle, upTo: byteCount)
+        default:
+            return nil
+        }
+    }
+
+    /// CPU types in the top-level executable, read without extracting the IPA.
+    static func appArchitectureNames(inIPA url: URL) -> [String]? {
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int,
+              size >= 22,
+              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let app = installArchiveApp(in: handle, size: size),
+              let prefix = executablePrefixData(app.binary, from: handle, byteCount: 4096),
+              let types = executableCPUTypes(prefix) else { return nil }
+        return Set(types).sorted().map { type in
+            switch type {
+            case 0x0100_000c: "ARM64"
+            case 0x0200_000c: "ARM64_32"
+            case 12: "ARM"
+            case 0x0100_0007: "x86-64"
+            case 7: "x86"
+            default: String(format: "0x%08X", type)
+            }
+        }
+    }
+
+    static func executableCPUTypes(_ prefix: Data) -> [UInt32]? {
+        guard prefix.count >= 8 else { return nil }
+        let magic = u32(prefix, 0)
+        func field(_ offset: Int, bigEndian: Bool) -> UInt32 {
+            let value = UInt32(u32(prefix, offset))
+            return bigEndian ? value.byteSwapped : value
+        }
+        switch magic {
+        case 0xfeed_face, 0xfeed_facf:
+            return [field(4, bigEndian: false)]
+        case 0xcefa_edfe, 0xcffa_edfe:
+            return [field(4, bigEndian: true)]
+        case 0xbeba_feca, 0xbfba_feca, 0xcafe_babe, 0xcafe_babf:
+            let bigEndian = magic == 0xbeba_feca || magic == 0xbfba_feca
+            let stride = magic == 0xbfba_feca || magic == 0xcafe_babf ? 32 : 20
+            let count = Int(field(4, bigEndian: bigEndian))
+            guard count > 0, count <= (prefix.count - 8) / stride else { return nil }
+            return (0..<count).map { field(8 + $0 * stride, bigEndian: bigEndian) }
         default:
             return nil
         }
