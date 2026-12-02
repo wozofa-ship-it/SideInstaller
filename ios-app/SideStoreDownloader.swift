@@ -2277,19 +2277,19 @@ enum IPALibrary {
         let staged = staging.appendingPathComponent(name).appendingPathExtension("ipa")
 
         try copy(url, to: staged)
-        guard looksLikeIPA(staged) else { throw ImportError.notAnIPA }
+        _ = try validateInstallArchive(at: staged)
 
-        // B-50-B2: only the previous import goes. Custom/ also holds other
-        // renewal-source IPAs and user files (installable() treats every
-        // .ipa in here as a renewal source) — wiping the whole dir deleted
-        // them with no log and no warning.
-        if let old = customImport() {
-            try? fm.removeItem(at: old.url)
-        }
+        let previous = customImport()?.url
         try fm.createDirectory(at: customDir, withIntermediateDirectories: true)
         let dest = customDir.appendingPathComponent(name).appendingPathExtension("ipa")
-        // Same volume as the staging dir, so this is a rename, not a second copy.
-        try fm.moveItem(at: staged, to: dest)
+        if previous?.standardizedFileURL.path == dest.standardizedFileURL.path {
+            _ = try fm.replaceItemAt(dest, withItemAt: staged, options: .usingNewMetadataOnly)
+        } else {
+            // Publish the validated copy first. A name collision or failed move
+            // leaves the prior import available.
+            try fm.moveItem(at: staged, to: dest)
+            if let previous { try? fm.removeItem(at: previous) }
+        }
         // B-50-B2: say so when other files stay behind.
         let remaining = (try? fm.contentsOfDirectory(atPath: customDir.path)) ?? []
         if remaining.count > 1 {
@@ -2594,6 +2594,27 @@ extension IPALibrary {
                        version: dict["CFBundleShortVersionString"] as? String,
                        build: dict["CFBundleVersion"] as? String,
                        minOS: dict["MinimumOSVersion"] as? String)
+    }
+
+    /// Read the package metadata and confirm that its executable is present.
+    /// This only inspects the ZIP directory and the main application's plist.
+    static func validateInstallArchive(at url: URL) throws -> AppInfo {
+        guard looksLikeIPA(url) else { throw ImportError.notAnIPA }
+        guard let handle = try? FileHandle(forReadingFrom: url),
+              let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int,
+              size >= 22 else { throw ImportError.notAnIPA }
+        defer { try? handle.close() }
+        guard let directory = centralDirectory(handle, fileSize: size),
+              let entry = mainInfoPlist(in: directory),
+              let raw = contents(of: entry, handle),
+              let plist = try? PropertyListSerialization.propertyList(from: raw, format: nil),
+              let dict = plist as? [String: Any],
+              let info = appInfo(from: dict),
+              let executable = executablePath(for: entry, info: dict),
+              directory.contains(where: { $0.name == executable && $0.uncompressedSize > 0 }) else {
+            throw EngineError.message(L("The IPA is missing readable app metadata or its executable."))
+        }
+        return info
     }
 
     /// The .app's icon PNG bytes, or nil. Reads only the central directory
@@ -2990,16 +3011,21 @@ extension IPALibrary {
             guard let data = contents(of: plistEntry, handle),
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
                   let dict = plist as? [String: Any] else { return nil }
-            let parts = plistEntry.name.split(separator: "/")
-            guard parts.count == 3 else { return nil }
-            let appName = String(parts[1])
-            let exe = (dict["CFBundleExecutable"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                ?? (appName as NSString).deletingPathExtension
-            let exePath = "Payload/\(appName)/\(exe)"
-            guard directory.contains(where: { $0.name == exePath }) else { return nil }
-            out.append((appName: appName, executablePath: exePath))
+            guard let path = executablePath(for: plistEntry, info: dict),
+                  directory.contains(where: { $0.name == path }) else { return nil }
+            let appName = (path as NSString).deletingLastPathComponent
+            out.append((appName: (appName as NSString).lastPathComponent, executablePath: path))
         }
         return out
+    }
+
+    private static func executablePath(for entry: ZipEntry, info: [String: Any]) -> String? {
+        let bundle = (entry.name as NSString).deletingLastPathComponent
+        let appName = (bundle as NSString).lastPathComponent
+        let executable = (info["CFBundleExecutable"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (appName as NSString).deletingPathExtension
+        guard !executable.contains("/"), executable != ".", executable != ".." else { return nil }
+        return bundle + "/" + executable
     }
 
     /// The first `byteCount` uncompressed bytes of one zip entry, without
@@ -3034,7 +3060,7 @@ extension IPALibrary {
         // Sanity limit: an Info.plist is only kilobytes, and the inflate below
         // allocates this size.
         guard entry.uncompressedSize > 0, entry.uncompressedSize < maxSize,
-              entry.compressedSize > 0,
+              entry.compressedSize > 0, entry.compressedSize <= maxSize + 65_536,
               let start = dataOffset(of: entry, handle),
               (try? handle.seek(toOffset: UInt64(start))) != nil,
               let raw = try? handle.read(upToCount: entry.compressedSize),

@@ -1399,13 +1399,37 @@ struct FilesTabView: View {
 
     private var fileHomeActions: some View {
         Section {
-            Button { showImporter = true } label: {
-                Label(L("导入文件"), systemImage: "plus.circle")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    importFileAction
+                    installIPAAction
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    importFileAction
+                    installIPAAction
+                }
             }
-            Button(action: openInstall) {
-                Label(L("Install IPA"), systemImage: "square.and.arrow.down")
-            }
+            .padding(.vertical, 3)
+            .controlSize(.large)
+        } header: {
+            Text(L("File actions"))
         }
+    }
+
+    private var importFileAction: some View {
+        Button { showImporter = true } label: {
+            Label(L("导入文件"), systemImage: "plus")
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(.borderedProminent)
+    }
+
+    private var installIPAAction: some View {
+        Button(action: openInstall) {
+            Label(L("Install IPA"), systemImage: "square.and.arrow.down")
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(.bordered)
     }
 
     @ViewBuilder
@@ -4424,6 +4448,10 @@ private struct FileDetailSheet: View {
                                 if let version = info.version, !version.isEmpty {
                                     Divider()
                                     detailRow(L("Version"), version)
+                                }
+                                if let build = info.build, !build.isEmpty {
+                                    Divider()
+                                    detailRow(L("Build number"), build)
                                 }
                                 if !info.bundleID.isEmpty {
                                     Divider()

@@ -3832,7 +3832,12 @@ final class Engine {
                 do {
                     let systemVersion = osVersionText
                     let minimumOSFailure = try await onSignQueue {
-                        guard let info = IPALibrary.appInfo(at: ipaURL) else { return nil as String? }
+                        let info: IPALibrary.AppInfo
+                        do {
+                            info = try IPALibrary.validateInstallArchive(at: ipaURL)
+                        } catch IPALibrary.ImportError.notAnIPA {
+                            throw EngineError.message(L("The selected file is not a readable IPA archive."))
+                        }
                         return Self.minOSBlockReason(info: info,
                                                      runningOn: ProcessInfo.processInfo.operatingSystemVersion,
                                                      osText: systemVersion)
