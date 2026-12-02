@@ -427,18 +427,24 @@ impl InstallationProxyClient {
         S: Clone,
     {
         loop {
-            let mut res = crate::time::timeout(
+            let response = crate::time::timeout(
                 std::time::Duration::from_secs(120),
-                self.idevice.read_plist(),
+                self.idevice.read_plist_with_limit(1024 * 1024),
             )
             .await
-            .map_err(|_| InstallationProxyError::StatusTimeout)??;
-
+            .map_err(|_| InstallationProxyError::StatusTimeout)?;
+            let mut res = match response {
+                // The shared plist reader consumes Error before returning a
+                // dictionary. Keep its text as an installation rejection.
+                Err(IdeviceError::UnknownErrorType(message)) => {
+                    return Err(InstallationProxyError::OperationFailed(message).into());
+                }
+                other => other?,
+            };
             if let Some(error) = res
                 .remove("ErrorDescription")
                 .and_then(|value| value.into_string())
                 .filter(|text| !text.is_empty())
-                .or_else(|| res.remove("Error").and_then(|value| value.into_string()))
             {
                 return Err(InstallationProxyError::OperationFailed(error).into());
             }
@@ -482,7 +488,7 @@ mod tests {
         let (client, mut server) = duplex(4096);
         let mut client = InstallationProxyClient::new(Idevice::new(Box::new(client), "test"));
         let mut response = Vec::new();
-        crate::plist!({ "Error": "ApplicationVerificationFailed" })
+        crate::plist!({ "Error": "PackageInspectionFailed" })
             .to_writer_xml(&mut response)
             .unwrap();
         server.write_u32(response.len() as u32).await.unwrap();
@@ -497,7 +503,7 @@ mod tests {
         assert!(matches!(
             result,
             Err(IdeviceError::InstallationProxy(InstallationProxyError::OperationFailed(message)))
-                if message == "ApplicationVerificationFailed"
+                if message == "PackageInspectionFailed"
         ));
     }
 
