@@ -118,6 +118,81 @@ enum AppFileLibrary {
         return items.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
     }
 
+    /// Lowest directories first so deleting empty children can empty their parent.
+    /// Every file, including a hidden file, keeps its parent in place.
+    static func emptyFolders(in directory: URL, documents root: URL) throws -> [URL] {
+        let root = root.standardizedFileURL
+        let directory = directory.standardizedFileURL
+        guard directory.path == root.path || directory.path.hasPrefix(root.path + "/"),
+              directory.resolvingSymlinksInPath().path
+                == root.resolvingSymlinksInPath().path + String(directory.path.dropFirst(root.path.count)) else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        let rootValues = try directory.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+        guard rootValues.isDirectory == true, rootValues.isPackage != true else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .isHiddenKey]
+        var unreadable: Error?
+        guard let walker = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: Array(keys),
+            errorHandler: { _, error in
+                unreadable = error
+                return false
+            }
+        ) else { throw CocoaError(.fileReadNoPermission) }
+
+        var folders: [URL] = []
+        var occupied = Set<String>()
+        for case let url as URL in walker {
+            try Task.checkCancellation()
+            let values = try url.resourceValues(forKeys: keys)
+            let path = url.standardizedFileURL.path
+            let parent = url.deletingLastPathComponent().standardizedFileURL.path
+            let relativePath = String(path.dropFirst(root.path.count + 1))
+            if values.isDirectory != true || values.isSymbolicLink == true
+                || values.isPackage == true || values.isHidden == true
+                || url.lastPathComponent.hasPrefix(".") {
+                occupied.insert(parent)
+                walker.skipDescendants()
+            } else if protectedDeletionPath(relativePath) {
+                occupied.insert(parent)
+                // Custom and Signed are protected, but may contain user folders.
+                if !["custom", "signed"].contains(relativePath.lowercased()) {
+                    walker.skipDescendants()
+                }
+            } else {
+                folders.append(url.standardizedFileURL)
+            }
+        }
+        if let unreadable { throw unreadable }
+        var empty: [URL] = []
+        // A child always has a longer path than its parent.
+        for folder in folders.sorted(by: { $0.path.count > $1.path.count }) {
+            if occupied.contains(folder.path) {
+                occupied.insert(folder.deletingLastPathComponent().path)
+            } else {
+                empty.append(folder)
+            }
+        }
+        return empty
+    }
+
+    static func protectedDeletionPath(_ relativePath: String) -> Bool {
+        let components = relativePath.split(separator: "/")
+        guard let first = components.first,
+              !components.contains(where: { $0.hasPrefix(".") }) else { return true }
+        switch first.lowercased() {
+        case "ddi", "ddi-cryptex", "reports", "isideload", "rp_pairing_file.plist":
+            return true
+        case "custom", "signed":
+            return components.count == 1
+        default:
+            return false
+        }
+    }
+
     /// 把外部文件拷进 Documents 根目录，重名自动改名，返回落点。
     static func importIntoDocuments(_ source: URL) throws -> URL {
         guard !source.lastPathComponent.hasPrefix(".") else {
@@ -245,7 +320,8 @@ struct FilesTabView: View {
     @State private var pendingMoveDestDir = ""
     /// 批量删除待确认（工具栏“删除所选”点后先弹确认，带数量）。
     @State private var pendingDeleteSelection: Set<String> = []
-    @State private var emptyFoldersToDelete: [LocalFileItem] = []
+    @State private var emptyFoldersToDelete: [URL] = []
+    @State private var noEmptyFolders = false
     /// F-1 (0.9.188)：清理重复待确认——(组数, 待删项, 真重复组数,
     /// 旧版本组数)，nil = 不弹；独立于 pendingDeleteSelection，不复用它的绑定。
     @State private var pendingDuplicateCleanup: (groups: Int, toDelete: [LocalFileItem], duplicateGroups: Int, oldVersionGroups: Int)?
@@ -1262,17 +1338,23 @@ struct FilesTabView: View {
         } message: {
             Text(renewalDeleteWarning(forSelection: pendingDeleteSelection) ?? L("删除后无法恢复"))
         }
-        .alert(L("删除所选 %d 个？", emptyFoldersToDelete.count), isPresented: Binding(
+        .alert(L("清理空文件夹"), isPresented: $noEmptyFolders) {
+            Button(L("OK"), role: .cancel) {}
+        } message: {
+            Text(L("No empty folders can be removed. Folders containing hidden files and protected folders are kept."))
+        }
+        .alert(L("Clean up %d empty folders?", emptyFoldersToDelete.count), isPresented: Binding(
             get: { !emptyFoldersToDelete.isEmpty },
             set: { if !$0 { emptyFoldersToDelete = [] } }
         )) {
             Button(L("Delete"), role: .destructive) {
-                deleteItems(emptyFoldersToDelete, emptyOnly: true)
+                let folders = emptyFoldersToDelete
                 emptyFoldersToDelete = []
+                removeEmptyFolders(folders)
             }
             Button(L("Cancel"), role: .cancel) { emptyFoldersToDelete = [] }
         } message: {
-            Text(L("删除后无法恢复"))
+            Text(L("Checks this folder and its subfolders. Hidden files and protected folders are kept."))
         }
         // F-1 (0.9.188)：清理重复确认——独立 Bool state（不用
         // pendingDeleteSelection / opErrorMessage 的绑定），Side 惯例
@@ -2119,7 +2201,7 @@ struct FilesTabView: View {
     /// 轻松签文件列表式第二行：文件夹是“n 项”，文件是“大小  时间”。
     private func fileSecondLine(_ item: LocalFileItem) -> String {
         if item.isDirectory {
-            return L("%d 项", item.childCount)
+            return L("%d visible items", item.childCount)
         }
         let size = CZFFormattedSize.size(item.size)
         guard let modified = item.modified else { return size }
@@ -2389,41 +2471,32 @@ struct FilesTabView: View {
         return false
     }
 
-    private func isProtectedDeletionTarget(_ item: LocalFileItem) -> Bool {
+    private func isProtectedDeletionTarget(_ url: URL) -> Bool {
         let root = IPALibrary.documentsDir.standardizedFileURL
-        let path = item.url.standardizedFileURL.path
+        let path = url.standardizedFileURL.path
         guard path.hasPrefix(root.path + "/") else { return true }
-
         let relativePath = String(path.dropFirst(root.path.count + 1))
-        let components = relativePath.split(separator: "/")
-        guard let first = components.first, !components.contains(where: { $0.hasPrefix(".") }) else {
-            return true
-        }
-        switch first.lowercased() {
-        case "ddi", "ddi-cryptex", "reports", "isideload", "rp_pairing_file.plist":
-            return true
-        case "custom", "signed":
-            if components.count == 1 { return true }
-        default:
-            break
-        }
-
-        // Reject alias paths, including a symlink in any ancestor directory.
         let expectedPath = root.resolvingSymlinksInPath().path + "/" + relativePath
-        return item.isSystem || item.url.resolvingSymlinksInPath().path != expectedPath
+        return AppFileLibrary.protectedDeletionPath(relativePath)
+            || url.resolvingSymlinksInPath().path != expectedPath
     }
 
     private func deletionError(for item: LocalFileItem) -> String? {
-        if isProtectedDeletionTarget(item) {
+        if item.isSystem { return L("This file or folder is protected.") }
+        return deletionError(for: item.url)
+    }
+
+    private func deletionError(for url: URL) -> String? {
+        if isProtectedDeletionTarget(url) {
             return L("This file or folder is protected.")
         }
-        if engine.isInstallingSource(path: item.url.path) {
+        if engine.isInstallingSource(path: url.path) {
             return L("This file is being installed. Wait until it finishes.")
         }
-        if engine.isSigningSource(path: item.url.path) {
+        if engine.isSigningSource(path: url.path) {
             return L("This file is being signed. Wait until it finishes.")
         }
-        if engine.isRenewingSource(path: item.url.path) {
+        if engine.isRenewingSource(path: url.path) {
             return L("This file is being renewed. Wait until it finishes.")
         }
         return nil
@@ -2858,15 +2931,51 @@ struct FilesTabView: View {
     }
 
     private func confirmEmptyFolderCleanup() {
-        let candidates = files.filter {
-            $0.isDirectory && $0.relativeDir == currentDir && $0.childCount == 0
-                && !isProtectedDeletionTarget($0)
+        guard !opBusy else { return }
+        let root = IPALibrary.documentsDir
+        let selectedDir = currentDir
+        let directory = selectedDir.isEmpty ? root : root.appendingPathComponent(selectedDir, isDirectory: true)
+        opBusy = true
+        opMessage = nil
+        Task { @MainActor in
+            defer { opBusy = false }
+            do {
+                let candidates = try await Task.detached(priority: .utility) {
+                    try AppFileLibrary.emptyFolders(in: directory, documents: root)
+                }.value
+                guard currentDir == selectedDir else { return }
+                let available = candidates.filter { deletionError(for: $0) == nil }
+                if available.isEmpty {
+                    noEmptyFolders = true
+                } else {
+                    emptyFoldersToDelete = available
+                }
+            } catch {
+                guard currentDir == selectedDir else { return }
+                opErrorMessage = L("Could not check empty folders: %@", error.localizedDescription)
+            }
         }
-        if candidates.isEmpty {
-            opErrorMessage = L("当前目录没有可清理的空文件夹。")
-        } else {
-            emptyFoldersToDelete = candidates
+    }
+
+    private func removeEmptyFolders(_ folders: [URL]) {
+        guard !opBusy else { return }
+        let signedRoot = IPALibrary.documentsDir.appendingPathComponent("Signed").standardizedFileURL.path
+        var removed = 0
+        for folder in folders {
+            guard deletionError(for: folder) == nil else { continue }
+            // Atomically refuse folders that gained files after confirmation.
+            if rmdir(folder.path) == 0 {
+                removed += 1
+                if folder.standardizedFileURL.path.hasPrefix(signedRoot + "/") {
+                    SignedIPAStore.forgetDeletedFolder(folder)
+                }
+            }
         }
+        opFailed = false
+        opMessage = removed == folders.count
+            ? L("Removed %d empty folders.", removed)
+            : L("Removed %d empty folders. Skipped %d folders that changed or could not be removed.", removed, folders.count - removed)
+        refreshFiles()
     }
 
     private func deleteSelection(_ confirmed: Set<String>) {
@@ -2876,7 +2985,7 @@ struct FilesTabView: View {
         deleteItems(targets)
     }
 
-    private func deleteItems(_ items: [LocalFileItem], emptyOnly: Bool = false) {
+    private func deleteItems(_ items: [LocalFileItem]) {
         guard !opBusy, !items.isEmpty else { return }
         let selectedDirectories = Set(items.filter(\.isDirectory).map(\.id))
         let targets = items.filter { item in
@@ -2895,14 +3004,7 @@ struct FilesTabView: View {
                 if !errors.contains(error) { errors.append(error) }
                 continue
             }
-            if emptyOnly {
-                // An atomic empty-directory removal protects hidden files and
-                // files created after the cleanup confirmation was shown.
-                guard rmdir(item.url.path) == 0 else {
-                    failed += 1
-                    continue
-                }
-            } else if !removeFileFromDisk(item) {
+            if !removeFileFromDisk(item) {
                 failed += 1
                 continue
             }
