@@ -1482,17 +1482,19 @@ final class Engine {
         while true {
             try Task.checkCancellation()
             loopRounds += 1
-            if loopRounds % 7 == 0, BuiltinTunnel.useBuiltinDirectly {
-                if await BuiltinTunnel.startAndWait() {
-                    refreshNetworkStatus()
-                }
+            // Only retry the built-in provider if no suitable tunnel is up.
+            var (vpn, wifi, detail) = await readNetworkSettled()
+            if !vpn, loopRounds % 7 == 0, BuiltinTunnel.useBuiltinDirectly,
+               await BuiltinTunnel.startAndWait() {
+                (vpn, wifi, detail) = await readNetworkSettled()
             }
-            // Waits for a full-tunnel VPN's probe when there's no fresh answer.
-            let (vpn, wifi, detail) = await readNetworkSettled()
             publishNetwork(vpn: vpn, wifi: wifi, vpnText: vpn ? "tunnel up" : "no tunnel")
-            // Only a run that pairs needs Wi-Fi; the tunnel is always required.
-            let wifiSatisfied = wifi || !needsFreshPairing
-            if wifiSatisfied && vpn {
+            let cellularPairing = canSelfPair && NetworkStatus.links().mobileDataOnly
+                && MobileDataAction.current?.ended == false
+            // A user-started self-pairing run can enter its cellular recovery
+            // prompt in pair(). Require a tunnel before either route proceeds.
+            let pairingNetworkAvailable = wifi || !needsFreshPairing || cellularPairing
+            if pairingNetworkAvailable && vpn {
                 // Install checks this too, but only while a tunnel is up, and
                 // this run may have started it.
                 // 0.9.140: a stale own-address falls back to the default first
@@ -1507,8 +1509,7 @@ final class Engine {
                 return
             }
             setStep(.network, .waiting)
-            if !wifiSatisfied {
-                // Wi-Fi is the prerequisite for pairing, so surface it first.
+            if !pairingNetworkAvailable {
                 if announced != "wifi" {
                     log("Waiting for Wi-Fi… pairing this iPhone needs it. Connect to a Wi-Fi network.")
                     announced = "wifi"
