@@ -1562,6 +1562,9 @@ let koreanStrings: [String: String] = [
         "업데이트",
     "Your sources":
         "내 소스",
+    "Copy manifest link for Shortcuts": "단축어용 매니페스트 링크 복사",
+    "Couldn't download the installation manifest (HTTP %d).": "설치 매니페스트를 다운로드할 수 없습니다(HTTP %d).",
+    "The link did not return a valid installation manifest with an HTTPS IPA.": "링크가 HTTPS IPA가 포함된 유효한 설치 매니페스트를 반환하지 않았습니다.",
     "More tools": "추가 도구",
     "Enter a public HTTPS link to the enterprise installation manifest.": "기업용 설치 매니페스트의 공개 HTTPS 링크를 입력하세요.",
     "Couldn't open iOS installation. Check the manifest link and try again.": "iOS 설치를 열 수 없습니다. 매니페스트 링크를 확인한 후 다시 시도하세요.",

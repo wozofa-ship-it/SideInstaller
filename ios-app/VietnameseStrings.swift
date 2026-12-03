@@ -1593,6 +1593,9 @@ let vietnameseStrings: [String: String] = [
         "Cập nhật",
     "Your sources":
         "Nguồn của bạn",
+    "Copy manifest link for Shortcuts": "Sao chép liên kết tệp kê khai cho Phím tắt",
+    "Couldn't download the installation manifest (HTTP %d).": "Không tải được tệp kê khai cài đặt (HTTP %d).",
+    "The link did not return a valid installation manifest with an HTTPS IPA.": "Liên kết không trả về tệp kê khai cài đặt hợp lệ chứa IPA qua HTTPS.",
     "More tools": "Công cụ khác",
     "Enter a public HTTPS link to the enterprise installation manifest.": "Nhập liên kết HTTPS công khai đến tệp kê khai cài đặt doanh nghiệp.",
     "Couldn't open iOS installation. Check the manifest link and try again.": "Không thể mở trình cài đặt iOS. Hãy kiểm tra liên kết tệp kê khai rồi thử lại.",

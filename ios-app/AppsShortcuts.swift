@@ -1,6 +1,5 @@
 import AppIntents
 import Foundation
-import UIKit
 
 // MARK: - Sideloaded apps and install actions
 //
@@ -367,15 +366,7 @@ struct InstallEnterpriseManifestIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let message = try await Shortcuts.run("Install enterprise manifest") {
-            guard let link = OTAInstallServer.publicInstallURL(manifestURL: manifestURL) else {
-                throw ShortcutError(L("Enter a public HTTPS link to the enterprise installation manifest."))
-            }
-            let opened = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-                UIApplication.shared.open(link, options: [:]) { continuation.resume(returning: $0) }
-            }
-            guard opened else {
-                throw ShortcutError(L("Couldn't open iOS installation. Check the manifest link and try again."))
-            }
+            try await OTAInstallServer.requestPublicInstall(manifestURL: manifestURL)
             return L("Installation requested. Confirm it when iOS asks.")
         }
         return .result(dialog: Shortcuts.dialog(message))

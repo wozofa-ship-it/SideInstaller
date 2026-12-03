@@ -165,6 +165,28 @@ struct EnterpriseInstallLinkTests {
         ])
     }
 
+    @Test("A generated enterprise manifest passes validation")
+    func generatedManifest() throws {
+        let manifest = try #require(OTAInstallServer.publicManifestData(
+            ipaFileName: "My App.ipa", appName: "My App", bundleID: "org.example.app", version: "1.0"
+        ))
+        #expect(OTAInstallServer.isPublicInstallManifest(manifest))
+        #expect(!OTAInstallServer.isPublicInstallManifest(Data("<html>Not found</html>".utf8)))
+    }
+
+    @Test("A manifest without a direct HTTPS software package is rejected", arguments: [
+        "http://example.org/app.ipa", "file:///app.ipa", "https://user@example.org/app.ipa", ""
+    ])
+    func invalidPackage(value: String) throws {
+        let item: [String: Any] = [
+            "metadata": ["kind": "software", "bundle-identifier": "org.example.app"],
+            "assets": [["kind": "software-package", "url": value]]
+        ]
+        let plist = ["items": [item]]
+        let manifest = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        #expect(!OTAInstallServer.isPublicInstallManifest(manifest))
+    }
+
     @Test("The handoff refuses invalid or credential-bearing manifest links", arguments: [
         "http://example.org/app.plist",
         "file:///app.plist",

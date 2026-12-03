@@ -179,6 +179,9 @@ let chineseStrings: [String: String] = [
     "SideInstaller %@ is still being published — try again later.": "SideInstaller %@ 还在发布中，稍后再试。",
     "SideInstaller %@ is available — you're on %@.":
         "SideInstaller %@ 已发布 —— 你当前使用的是 %@。",
+    "Copy manifest link for Shortcuts": "复制清单链接到快捷指令",
+    "Couldn't download the installation manifest (HTTP %d).": "无法下载安装清单（HTTP %d）。",
+    "The link did not return a valid installation manifest with an HTTPS IPA.": "该链接未返回包含 HTTPS IPA 的有效安装清单。",
     "More tools": "更多工具",
     "Enter a public HTTPS link to the enterprise installation manifest.": "请输入企业应用安装清单的公开 HTTPS 链接。",
     "Couldn't open iOS installation. Check the manifest link and try again.": "无法打开 iOS 安装。请检查清单链接后重试。",

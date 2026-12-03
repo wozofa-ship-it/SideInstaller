@@ -365,6 +365,9 @@ struct FilesTabView: View {
     @State private var otaManifestURL: URL?
     /// itms 链接已拉起：表单内改显示信任引导，不再显示上传步骤。
     @State private var otaLaunched = false
+    @State private var otaChecking = false
+    @State private var otaError: String?
+    @State private var otaLinkCopied = false
     /// 局域网地址点按复制后的短暂「已复制」提示。
     @State private var lanCopied = false
 
@@ -1091,6 +1094,9 @@ struct FilesTabView: View {
     /// 再点“已上传，开始安装”拉起系统安装。生成失败时页内留错，不静默。
     private func startOTAInstall(record: SignedIPARecord) {
         otaLaunched = false
+        otaChecking = false
+        otaError = nil
+        otaLinkCopied = false
         // C33：入口就留重试凭证——两条失败路只置错 + 关 sheet，重试按钮
         // 以 record 非空为条件，入口不置就永远没有重试。
         fileInstallRecord = record
@@ -1113,45 +1119,49 @@ struct FilesTabView: View {
                         Text(L("After installing, the first launch will say “Untrusted Enterprise Developer”: go to Settings → General → VPN & Device Management to trust the certificate, tap “Allow and Restart”, then open the app again."))
                     } else {
                         Text(L("Upload these two files to R2, then install: %@ and %@. Upload via the WebDAV bridge https://r2-webdav.wozofa.workers.dev or the R2 console; .plist as text/xml, .ipa as application/octet-stream. After uploading, tap “Uploaded, Start Install”.", OTAInstallServer.publicManifestFileName(for: record.fileName), record.fileName))
-                        Text(OTAInstallServer.publicManifestR2URL(for: record.fileName))
-                            .font(.caption)
-                            .foregroundStyle(Theme.muted)
-                            .textSelection(.enabled)
-                        Text(OTAInstallServer.publicIPAR2URL(for: record.fileName))
-                            .font(.caption)
-                            .foregroundStyle(Theme.muted)
-                            .textSelection(.enabled)
+                        DisclosureGroup(L("详情")) {
+                            Text(OTAInstallServer.publicManifestR2URL(for: record.fileName))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                            Text(OTAInstallServer.publicIPAR2URL(for: record.fileName))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
                     }
                 }
                 Section {
                     if !otaLaunched {
-                        Button(L("分享")) {
+                        Button {
                             if let manifestURL = otaManifestURL {
                                 shareOTAFiles(record: record, manifestURL: manifestURL)
                             }
+                        } label: {
+                            Label(L("Share"), systemImage: "square.and.arrow.up")
                         }
-                        Button(L("Uploaded, Start Install")) {
-                            let manifestR2 = OTAInstallServer.publicManifestR2URL(for: record.fileName)
-                            // open 的返回值不能当条件用：裸 open(link) 在条件位置会
-                            // 解析成 iOS 18+ 的 async 重载，Button 闭包里编不过
-                            // （0.9.104 首查唯一红字）。Engine 同款：带 completionHandler
-                            // 的同步重载 + Task { @MainActor in } 写状态。
-                            guard let manifest = URL(string: manifestR2),
-                                  let link = OTAInstallServer.publicInstallURL(manifestURL: manifest) else {
-                                fileInstallErrorText = L("Cellular install couldn't open the system installer: check the R2 links, or use pairing install instead.")
-                                otaRecord = nil
-                                return
+                        Button {
+                            UIPasteboard.general.string = OTAInstallServer.publicManifestR2URL(for: record.fileName)
+                            otaLinkCopied = true
+                        } label: {
+                            Label(otaLinkCopied ? L("Copied") : L("Copy manifest link for Shortcuts"),
+                                  systemImage: otaLinkCopied ? "checkmark" : "link")
+                        }
+                        Button {
+                            otaError = nil
+                            otaChecking = true
+                        } label: {
+                            if otaChecking {
+                                ProgressView(L("处理中…"))
+                            } else {
+                                Label(L("Uploaded, Start Install"), systemImage: "arrow.down.app")
                             }
-                            UIApplication.shared.open(link) { opened in
-                                Task { @MainActor in
-                                    if opened {
-                                        otaLaunched = true
-                                    } else {
-                                        fileInstallErrorText = L("Cellular install couldn't open the system installer: check the R2 links, or use pairing install instead.")
-                                        otaRecord = nil
-                                    }
-                                }
-                            }
+                        }
+                        .disabled(otaChecking)
+                        if let otaError {
+                            Text(otaError)
+                                .font(.footnote)
+                                .foregroundStyle(Theme.negative)
                         }
                     }
                     Button(L("改用配对安装")) {
@@ -1163,14 +1173,27 @@ struct FilesTabView: View {
                     }
                 }
             }
-            // 0.9.188：外皮与移动 sheet 同款（inline 标题 + 右上取消），
-            // 内容与按钮不动。
             .navigationTitle(L("Cellular Install (OTA)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(L("Cancel")) { otaRecord = nil }
                 }
+            }
+            .task(id: otaChecking) {
+                guard otaChecking else { return }
+                do {
+                    guard let url = URL(string: OTAInstallServer.publicManifestR2URL(for: record.fileName)) else {
+                        throw ShortcutError(L("Enter a public HTTPS link to the enterprise installation manifest."))
+                    }
+                    try await OTAInstallServer.requestPublicInstall(manifestURL: url)
+                    guard !Task.isCancelled else { return }
+                    otaLaunched = true
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    otaError = (error as? ShortcutError)?.message ?? error.localizedDescription
+                }
+                otaChecking = false
             }
         }
     }

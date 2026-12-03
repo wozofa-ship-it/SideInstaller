@@ -1513,6 +1513,9 @@ let turkishStrings: [String: String] = [
         "Güncelle",
     "Your sources":
         "Kaynaklarınız",
+    "Copy manifest link for Shortcuts": "Kestirmeler için bildirim bağlantısını kopyala",
+    "Couldn't download the installation manifest (HTTP %d).": "Yükleme bildirimi indirilemedi (HTTP %d).",
+    "The link did not return a valid installation manifest with an HTTPS IPA.": "Bağlantı, HTTPS üzerinden bir IPA içeren geçerli bir yükleme bildirimi döndürmedi.",
     "More tools": "Diğer araçlar",
     "Enter a public HTTPS link to the enterprise installation manifest.": "Kurumsal yükleme bildiriminin herkese açık HTTPS bağlantısını girin.",
     "Couldn't open iOS installation. Check the manifest link and try again.": "iOS yüklemesi açılamadı. Bildirim bağlantısını kontrol edip yeniden deneyin.",

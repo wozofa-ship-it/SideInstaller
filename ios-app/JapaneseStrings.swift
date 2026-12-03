@@ -1561,6 +1561,9 @@ let japaneseStrings: [String: String] = [
         "アップデート",
     "Your sources":
         "追加したソース",
+    "Copy manifest link for Shortcuts": "ショートカット用にマニフェストリンクをコピー",
+    "Couldn't download the installation manifest (HTTP %d).": "インストールマニフェストをダウンロードできませんでした（HTTP %d）。",
+    "The link did not return a valid installation manifest with an HTTPS IPA.": "リンクから HTTPS の IPA を含む有効なインストールマニフェストを取得できませんでした。",
     "More tools": "その他のツール",
     "Enter a public HTTPS link to the enterprise installation manifest.": "企業向けインストールマニフェストの公開 HTTPS リンクを入力してください。",
     "Couldn't open iOS installation. Check the manifest link and try again.": "iOS のインストールを開けませんでした。マニフェストのリンクを確認して再試行してください。",

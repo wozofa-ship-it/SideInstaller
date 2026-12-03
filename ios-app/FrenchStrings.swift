@@ -1601,6 +1601,9 @@ let frenchStrings: [String: String] = [
         "Mettre à jour",
     "Your sources":
         "Vos sources",
+    "Copy manifest link for Shortcuts": "Copier le lien du manifeste pour Raccourcis",
+    "Couldn't download the installation manifest (HTTP %d).": "Impossible de télécharger le manifeste d’installation (HTTP %d).",
+    "The link did not return a valid installation manifest with an HTTPS IPA.": "Le lien n’a pas renvoyé de manifeste d’installation valide contenant un IPA en HTTPS.",
     "More tools": "Autres outils",
     "Enter a public HTTPS link to the enterprise installation manifest.": "Saisissez un lien HTTPS public vers le manifeste d’installation d’entreprise.",
     "Couldn't open iOS installation. Check the manifest link and try again.": "Impossible d’ouvrir l’installation iOS. Vérifiez le lien du manifeste et réessayez.",

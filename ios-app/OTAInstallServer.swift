@@ -183,18 +183,82 @@ final class OTAInstallServer: ObservableObject {
         return url
     }
 
+    private nonisolated static func isHTTPSInstallURL(_ url: URL) -> Bool {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty else { return false }
+        return components.user == nil && components.password == nil && components.fragment == nil
+    }
+
     /// Encodes the entire HTTPS URL as one value, including any signed query.
     nonisolated static func publicInstallURL(manifestURL: URL) -> URL? {
-        guard let manifest = URLComponents(url: manifestURL, resolvingAgainstBaseURL: false),
-              manifest.scheme?.lowercased() == "https",
-              let host = manifest.host, !host.isEmpty,
-              manifest.user == nil, manifest.password == nil, manifest.fragment == nil else { return nil }
-
+        guard isHTTPSInstallURL(manifestURL) else { return nil }
         let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         guard let encoded = manifestURL.absoluteString.addingPercentEncoding(withAllowedCharacters: unreserved) else {
             return nil
         }
         return URL(string: "itms-services://?action=download-manifest&url=\(encoded)")
+    }
+
+    nonisolated static func isPublicInstallManifest(_ data: Data) -> Bool {
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let manifest = plist as? [String: Any],
+              let items = manifest["items"] as? [[String: Any]], !items.isEmpty else { return false }
+
+        return items.allSatisfy { item in
+            guard let metadata = item["metadata"] as? [String: Any],
+                  metadata["kind"] as? String == "software",
+                  let bundleID = metadata["bundle-identifier"] as? String, !bundleID.isEmpty,
+                  let assets = item["assets"] as? [[String: Any]] else { return false }
+            let packages = assets.filter { $0["kind"] as? String == "software-package" }
+            return !packages.isEmpty && packages.allSatisfy { package in
+                guard let address = package["url"] as? String, let url = URL(string: address) else { return false }
+                return isHTTPSInstallURL(url)
+            }
+        }
+    }
+
+    /// Fetch only the small plist. iOS downloads and verifies the signed IPA.
+    @MainActor
+    static func requestPublicInstall(manifestURL: URL) async throws {
+        guard let link = publicInstallURL(manifestURL: manifestURL) else {
+            throw ShortcutError(L("Enter a public HTTPS link to the enterprise installation manifest."))
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForResource = 20
+        configuration.httpShouldSetCookies = false
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+
+        let (bytes, response) = try await session.bytes(from: manifestURL)
+        guard let http = response as? HTTPURLResponse,
+              let finalURL = http.url, isHTTPSInstallURL(finalURL) else {
+            throw ShortcutError(L("Enter a public HTTPS link to the enterprise installation manifest."))
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw ShortcutError(L("Couldn't download the installation manifest (HTTP %d).", http.statusCode))
+        }
+
+        let maximumSize = 256 * 1024
+        let invalidManifest = L("The link did not return a valid installation manifest with an HTTPS IPA.")
+        guard http.expectedContentLength <= Int64(maximumSize) else {
+            throw ShortcutError(invalidManifest)
+        }
+        var manifest = Data()
+        for try await byte in bytes {
+            guard manifest.count < maximumSize else { throw ShortcutError(invalidManifest) }
+            manifest.append(byte)
+        }
+        guard isPublicInstallManifest(manifest) else { throw ShortcutError(invalidManifest) }
+
+        try Task.checkCancellation()
+        let opened = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            UIApplication.shared.open(link, options: [:]) { continuation.resume(returning: $0) }
+        }
+        guard opened else {
+            throw ShortcutError(L("Couldn't open iOS installation. Check the manifest link and try again."))
+        }
     }
 
     func stop() {
