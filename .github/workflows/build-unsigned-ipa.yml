@@ -7,7 +7,8 @@ on:
 
 concurrency:
   group: unsigned-ipa-${{ github.ref }}
-  cancel-in-progress: true
+  # A push must not interrupt replacement of the public preview assets.
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -95,6 +96,42 @@ jobs:
           path: |
             SideInstaller-unsigned.ipa
             SideInstaller-unsigned.ipa.sha256
+
+      - name: Publish preview download
+        if: github.ref == 'refs/heads/ui-redesign'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=ui-preview
+          ipa=SideInstaller-unsigned.ipa
+          checksum="$ipa.sha256"
+          download="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$ipa"
+          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Payload/SideInstaller.app/Info.plist)"
+          notes="$(printf 'Unsigned SideInstaller %s (%s). Sign the IPA before installing.\n\nSource: %s\nBuild: %s/%s/actions/runs/%s\n\n<!-- sideinstaller-preview-build: %s -->\n' \
+            "$version" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_NUMBER")"
+          shasum -a 256 -c "$checksum"
+          if release="$(gh release view "$tag" --json isDraft,isPrerelease,body)"; then
+            if ! jq -e '.isPrerelease and (.isDraft | not)' <<< "$release" >/dev/null; then
+              echo "::error::$tag is not a published prerelease."
+              exit 1
+            fi
+            previous="$(jq -r '.body' <<< "$release" | sed -nE 's/^<!-- sideinstaller-preview-build: ([0-9]+) -->$/\1/p')"
+            if [[ ! "$previous" =~ ^[0-9]+$ ]]; then
+              echo "::error::$tag is missing its preview build number."
+              exit 1
+            fi
+            if (( previous > GITHUB_RUN_NUMBER )); then
+              echo "Build $previous is already available."
+            else
+              gh release upload "$tag" "$ipa" "$checksum" --clobber
+              gh release edit "$tag" --notes "$notes"
+            fi
+          else
+            gh release create "$tag" "$ipa" "$checksum" --target "$GITHUB_SHA" \
+              --title "SideInstaller Preview" --notes "$notes" --prerelease --latest=false
+          fi
+          printf '\n[Download the unsigned preview IPA](%s) · [SHA-256](%s.sha256)\n' "$download" "$download" >> "$GITHUB_STEP_SUMMARY"
 
       # Publish this build as the release `v<version>` with the IPA attached
       # as SideInstaller.ipa (0.9.149): that is the URL the app's self-update
