@@ -1241,15 +1241,16 @@ struct FilesTabView: View {
         NavigationStack {
             Group {
                 if fileView == .files {
-                    // 参考图：搜索框直接贴在蓝顶栏下面，不用原生
-                    // .searchable 抽屉；过滤仍走 fileSearchText，
-                    // 行内逻辑一字不动。
                     VStack(spacing: 0) {
                         SearchBar(text: $fileSearchText,
                                   placeholder: L("搜索文件名 / App 名 / Bundle ID"))
                             .padding(.horizontal, 16)
                             .padding(.top, 8)
                             .padding(.bottom, 4)
+                        if currentDir.isEmpty, !selecting, fileSearchText.isEmpty {
+                            fileHomeActions
+                        }
+                        Divider()
                         fileScreen
                     }
                 } else {
@@ -1524,9 +1525,6 @@ struct FilesTabView: View {
         let renewalByBundleID = Dictionary(renewalSources.map { ($0.bundleID, $0) },
                                            uniquingKeysWith: { first, _ in first })
         return List {
-            if currentDir.isEmpty, !selecting, fileSearchText.isEmpty {
-                fileHomeActions
-            }
             filesBranchContent(partition: partition,
                                renewalByPath: renewalByPath,
                                renewalByBundleID: renewalByBundleID)
@@ -1534,53 +1532,58 @@ struct FilesTabView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     bodyFooter(partition: partition)
                 }
-                .listRowBackground(Color.clear)
+                .padding(.vertical, 8)
+                .listRowSeparator(.hidden)
             }
         }
-        .listStyle(.insetGrouped)
-        .listSectionSpacing(12)
+        .listStyle(.plain)
+        .listSectionSpacing(8)
         .refreshable { refreshFiles() }
     }
 
     private var fileHomeActions: some View {
-        Section {
-            fileHomeAction(L("导入文件"), icon: "plus") { showImporter = true }
-            fileHomeAction(L("Install IPA"), icon: "square.and.arrow.down", action: openInstall)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                fileHomeAction(L("导入文件"), icon: "plus", keepsLabelOnOneLine: true) {
+                    showImporter = true
+                }
+                fileHomeAction(L("Install IPA"), icon: "square.and.arrow.down",
+                               keepsLabelOnOneLine: true, action: openInstall)
+            }
+            VStack(spacing: 6) {
+                fileHomeAction(L("导入文件"), icon: "plus") { showImporter = true }
+                fileHomeAction(L("Install IPA"), icon: "square.and.arrow.down", action: openInstall)
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
     }
 
-    private func fileHomeAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+    private func fileHomeAction(_ title: String, icon: String, keepsLabelOnOneLine: Bool = false,
+                                action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: keepsLabelOnOneLine, vertical: true)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(Theme.accent)
+                .background(Theme.accent.opacity(0.1),
+                            in: RoundedRectangle(cornerRadius: Theme.controlRadius))
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        .buttonStyle(.plain, sound: .tap)
     }
 
     @ViewBuilder
     private func filesBranchContent(partition: FilePartition,
                                     renewalByPath: [String: RenewalSourceEntry],
                                     renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
-        // F-1 (0.9.188)：重复组一次算好，排序行按钮与确认 alert 共用。
-        let duplicates = duplicateCleanup(in: partition)
         Section {
             if selecting {
-                selectionBar(partition: partition).cascadeItem(2)
+                selectionBar(partition: partition)
             }
-            // 轻松签文件列表式切栏（只过滤 IPA 行）：放搜索框上面，
-            // 跟证书页应用库切栏同例，segmented 样式。
             Picker(L("文件列表"), selection: $fileTab) {
                 Text(L("未签名 (%d)", partition.unsigned)).tag(FileListTab.unsigned)
                 Text(L("已签名 (%d)", partition.signed)).tag(FileListTab.signed)
@@ -1606,19 +1609,7 @@ struct FilesTabView: View {
                     loadFileIPAInfoAndIcon(for: item)
                 }
             }
-            if currentDir.isEmpty, !duplicates.toDelete.isEmpty {
-                Button {
-                    CZFHaptics.impact(.light)
-                    pendingDuplicateCleanup = duplicates
-                } label: {
-                    Text(L("Clean up old copies (%d)", duplicates.toDelete.count))
-                }
-                .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
         }
-        .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         if !currentDir.isEmpty {
             let dirItems = currentDirItems
@@ -1633,7 +1624,7 @@ struct FilesTabView: View {
                 // 按搜索过滤，dirVisible 为空时搜索一定命中过东西，
                 // 所以搜索无匹配只可能落在这里）。
                 if fileSearchText.isEmpty {
-                    emptyCard.cascadeItem(2)
+                    emptyCard
                 } else {
                     Text(L("没有匹配的 IPA。"))
                         .font(.footnote)
@@ -1653,39 +1644,40 @@ struct FilesTabView: View {
                 let dirFolders = dirVisible.filter { $0.isDirectory }
                 let dirNonFolders = dirVisible.filter { !$0.isDirectory }
                 if !dirNonFolders.isEmpty {
-                    folderSection(items: dirNonFolders, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID).cascadeItem(2)
+                    folderSection(items: dirNonFolders, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
                 }
                 if !dirFolders.isEmpty {
                     foldersGroup(items: dirFolders,
                                  expanded: $foldersInDirExpanded,
                                  renewalByPath: renewalByPath,
                                  renewalByBundleID: renewalByBundleID)
-                        .cascadeItem(2)
                 }
             }
         } else {
-            ipaList(partition: partition, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
-            if fileTab == .unsigned {
-                // F-1 (0.9.167)：类型筛选叠到其他文件 + 系统文件组上。
-                // 0.9.187：两组拆开；空 Custom/Inbox 文件夹在根目录隐藏
-                // （搜到名字本身时仍可搜出，见 visibleRootFiles）。
-                let otherFiles = visibleRootFiles(sortedFiles(matching(partition.others).filter { fileTypeMatches($0) }))
-                let systemFilesShown = sortedFiles(matching(partition.systemFiles).filter { fileTypeMatches($0) })
-                if fileSearchText.isEmpty || !otherFiles.isEmpty {
-                    let folders = otherFiles.filter { $0.isDirectory }
-                    let documents = otherFiles.filter { !$0.isDirectory }
-                    foldersGroup(items: folders + documents,
-                                 expanded: $foldersExpanded,
+            let otherFiles = fileTab == .unsigned
+                ? visibleRootFiles(sortedFiles(matching(partition.others).filter { fileTypeMatches($0) }))
+                : []
+            let systemFiles = fileTab == .unsigned
+                ? sortedFiles(matching(partition.systemFiles).filter { fileTypeMatches($0) })
+                : []
+            if !otherFiles.isEmpty {
+                let folders = otherFiles.filter { $0.isDirectory }
+                let documents = otherFiles.filter { !$0.isDirectory }
+                foldersGroup(items: folders + documents,
+                             expanded: $foldersExpanded,
+                             renewalByPath: renewalByPath,
+                             renewalByBundleID: renewalByBundleID)
+            }
+            if !systemFiles.isEmpty {
+                systemFilesGroup(items: systemFiles,
                                  renewalByPath: renewalByPath,
                                  renewalByBundleID: renewalByBundleID)
-                }
-                if !systemFilesShown.isEmpty {
-                    systemFilesGroup(items: systemFilesShown,
-                                     renewalByPath: renewalByPath,
-                                     renewalByBundleID: renewalByBundleID)
-                        .cascadeItem(4)
-                }
             }
+            ipaList(partition: partition,
+                    showsEmptyState: (fileSearchText.isEmpty && fileTypeFilter == .all)
+                        || (otherFiles.isEmpty && systemFiles.isEmpty),
+                    renewalByPath: renewalByPath,
+                    renewalByBundleID: renewalByBundleID)
         }
     }
 
@@ -1893,6 +1885,15 @@ struct FilesTabView: View {
                 Label(L("Refresh"), systemImage: "arrow.clockwise")
             }
             if fileView == .files {
+                if currentDir.isEmpty {
+                    let duplicates = duplicateCleanup(in: filePartition)
+                    if !duplicates.toDelete.isEmpty {
+                        Button(role: .destructive) { pendingDuplicateCleanup = duplicates } label: {
+                            Label(L("Clean up old copies (%d)", duplicates.toDelete.count), systemImage: "trash")
+                        }
+                        .disabled(opBusy || batchInstallTask != nil)
+                    }
+                }
                 Menu {
                     Picker(L("排序：%@", fileSort.label), selection: $fileSortRaw) {
                         ForEach(FileSort.allCases, id: \.self) { option in
@@ -2218,22 +2219,31 @@ struct FilesTabView: View {
         }
     }
 
+    @ViewBuilder
     private func ipaList(partition: FilePartition,
+                         showsEmptyState: Bool,
                          renewalByPath: [String: RenewalSourceEntry],
                          renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
-        let list = filteredIPAs(partition: partition)
-        return Section {
-            if list.isEmpty {
-                if fileSearchText.isEmpty, fileTypeFilter == .all {
-                    emptyIPAState
+        let items = filteredIPAs(partition: partition)
+        if !items.isEmpty || showsEmptyState {
+            Section {
+                if items.isEmpty {
+                    if fileSearchText.isEmpty, fileTypeFilter == .all {
+                        emptyIPAState
+                    } else {
+                        Text(L("No files match the current filter."))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                 } else {
-                    Text(L("No files match the current filter."))
-                        .foregroundStyle(.secondary)
+                    ForEach(items) { item in
+                        fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
+                    }
                 }
-            } else {
-                ForEach(list) { item in
-                    fileRow(item, renewalByPath: renewalByPath, renewalByBundleID: renewalByBundleID)
-                }
+            } header: {
+                Text(verbatim: "IPA")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -2297,13 +2307,13 @@ struct FilesTabView: View {
             Image(systemName: "folder.fill")
                 .foregroundStyle(Theme.accent)
                 .font(.title3)
-                .frame(width: 44, height: 44)
+                .frame(width: 38, height: 38)
         } else if item.isIPA,
                   let uiImage = ThumbnailCache.image(for: item.id) {
             Image(uiImage: uiImage)
                 .resizable()
                 .scaledToFill()
-                .frame(width: 44, height: 44)
+                .frame(width: 38, height: 38)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius))
         } else {
             // IPA 还没取到图、取图失败、非 IPA 文件：一律中性占位，
@@ -2311,7 +2321,7 @@ struct FilesTabView: View {
             Image(systemName: "doc")
                 .foregroundStyle(Theme.muted)
                 .font(.title3)
-                .frame(width: 44, height: 44)
+                .frame(width: 38, height: 38)
         }
     }
 
@@ -2324,7 +2334,7 @@ struct FilesTabView: View {
                          renewalByPath: [String: RenewalSourceEntry],
                          renewalByBundleID: [String: RenewalSourceEntry]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 if selecting {
                     Image(systemName: selection.contains(item.id)
                           ? "checkmark.circle.fill" : "circle")
@@ -2377,7 +2387,7 @@ struct FilesTabView: View {
                             .lineLimit(1)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 if let source = renewalSource(for: item, byPath: renewalByPath, byBundleID: renewalByBundleID) {
                     // 续签用的源文件：行内一眼认出，删之前先想想。
                     StatusPill(text: L("续签"), systemImage: "arrow.triangle.2.circlepath", color: Theme.positive)
