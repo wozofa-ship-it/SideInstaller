@@ -179,6 +179,7 @@ let chineseStrings: [String: String] = [
     "SideInstaller %@ is still being published — try again later.": "SideInstaller %@ 还在发布中，稍后再试。",
     "SideInstaller %@ is available — you're on %@.":
         "SideInstaller %@ 已发布 —— 你当前使用的是 %@。",
+    "Download preview IPA": "下载测试版 IPA",
     "Preview build. This check covers stable releases only.": "当前是测试构建，此处仅检查正式版更新。",
     "The pairing connection could not be opened over cellular.": "蜂窝网络下未能建立配对连接。",
     "iOS stopped reporting install progress. Check whether the app was installed before trying again.": "iOS 已停止回报安装进度。请先确认应用是否已安装，再决定是否重试。",

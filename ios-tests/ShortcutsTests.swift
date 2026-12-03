@@ -128,3 +128,25 @@ struct HomeWidgetLinkTests {
         #expect(HomeWidgetDestination(url: url) == nil)
     }
 }
+
+@Suite("File versions")
+@MainActor
+struct FileVersionTests {
+    @Test("Build numbers order packages with the same marketing version")
+    func previewBuilds() {
+        #expect(FilesTabView.compareVersions("0.9.231", build: "357",
+                                             installed: "0.9.231", installedBuild: "356") == .orderedDescending)
+        #expect(FilesTabView.compareVersions("0.9.231", build: "9",
+                                             installed: "0.9.231", installedBuild: "10") == .orderedAscending)
+        #expect(FilesTabView.compareVersions("0.9.231", build: "357",
+                                             installed: "0.9.231", installedBuild: "357") == .orderedSame)
+    }
+
+    @Test("Marketing version takes priority and unknown builds preserve version matching")
+    func marketingVersion() {
+        #expect(FilesTabView.compareVersions("0.9.232", build: "1",
+                                             installed: "0.9.231", installedBuild: "357") == .orderedDescending)
+        #expect(FilesTabView.compareVersions("0.9.231", build: "358",
+                                             installed: "0.9.231", installedBuild: nil) == .orderedSame)
+    }
+}

@@ -1586,6 +1586,7 @@ let portugueseStrings: [String: String] = [
         "Atualizar",
     "Your sources":
         "Suas fontes",
+    "Download preview IPA": "Baixar IPA de prévia",
     "Check for updates":
         "Verificar atualizações",
     "Copy link":

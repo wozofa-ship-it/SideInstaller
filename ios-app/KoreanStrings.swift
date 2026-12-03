@@ -1562,6 +1562,7 @@ let koreanStrings: [String: String] = [
         "업데이트",
     "Your sources":
         "내 소스",
+    "Download preview IPA": "미리 보기 IPA 다운로드",
     "Check for updates":
         "업데이트 확인",
     "Copy link":

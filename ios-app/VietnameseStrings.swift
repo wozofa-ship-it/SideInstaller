@@ -1593,6 +1593,7 @@ let vietnameseStrings: [String: String] = [
         "Cập nhật",
     "Your sources":
         "Nguồn của bạn",
+    "Download preview IPA": "Tải IPA bản thử nghiệm",
     "Check for updates":
         "Kiểm tra cập nhật",
     "Copy link":

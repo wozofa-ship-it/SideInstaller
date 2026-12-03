@@ -54,6 +54,11 @@ struct AboutView: View {
                 Section {
                     header
                     updateCheck
+                    if isPreviewBuild {
+                        AboutRow(systemImage: "arrow.down.to.line",
+                                 title: L("Download preview IPA"),
+                                 urlString: UpdateChecker.previewDownloadURL)
+                    }
                 } footer: {
                     Text(L("SideInstaller installs SideStore and LiveContainer straight onto your iPhone, with no PC involved."))
                 }
@@ -181,6 +186,10 @@ struct AboutView: View {
         return L("Version %@ (%@)", short, build)
     }
 
+    private var isPreviewBuild: Bool {
+        Bundle.main.object(forInfoDictionaryKey: "SideInstallerBuildChannel") as? String == "preview"
+    }
+
     // MARK: Check for updates
 
     /// Manual update check, under the version line: the launch check only
@@ -248,7 +257,7 @@ struct AboutView: View {
         // line now, not a blank row: the last check ran within the day
         // and found nothing newer to offer.
         case .skipped, .upToDate:
-            if Bundle.main.object(forInfoDictionaryKey: "SideInstallerBuildChannel") as? String == "preview" {
+            if isPreviewBuild {
                 return L("Preview build. This check covers stable releases only.")
             }
             return L("You're up to date.")

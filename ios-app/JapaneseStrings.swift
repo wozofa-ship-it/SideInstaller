@@ -1561,6 +1561,7 @@ let japaneseStrings: [String: String] = [
         "アップデート",
     "Your sources":
         "追加したソース",
+    "Download preview IPA": "プレビュー版IPAをダウンロード",
     "Check for updates":
         "アップデートを確認",
     "Copy link":

@@ -1513,6 +1513,7 @@ let turkishStrings: [String: String] = [
         "Güncelle",
     "Your sources":
         "Kaynaklarınız",
+    "Download preview IPA": "Önizleme IPA’sını indir",
     "Check for updates":
         "Güncellemeleri denetle",
     "Copy link":

@@ -706,26 +706,54 @@ struct FilesTabView: View {
 
     private func ipaSecondLine(_ item: LocalFileItem) -> String {
         let size = CZFFormattedSize.size(item.size)
-        guard let version = fileIPAInfo[item.url.path]?.version, !version.isEmpty else { return size }
-        return "\(version) · \(size)"
+        guard let info = fileIPAInfo[item.url.path],
+              let version = info.version, !version.isEmpty else { return size }
+        return "\(Self.versionWithBuild(version, build: info.build)) · \(size)"
     }
 
-    /// F-2 (0.9.164): the installed-version comparison tag for an IPA row
-    /// (Downloads page 同款): the parsed info the row already loaded
-    /// decides the file's version; no info yet means no tag, not a guess.
+    private static func versionWithBuild(_ version: String, build: String?) -> String {
+        guard let build, !build.isEmpty, version != build else { return version }
+        return "\(version) (\(build))"
+    }
+
     private func installedVersionTag(for item: LocalFileItem) -> (text: String, color: Color, systemImage: String)? {
         guard item.isIPA,
               let info = fileIPAInfo[item.url.path],
               let fileVersion = info.version, !fileVersion.isEmpty,
-              !info.bundleID.isEmpty,
-              let installed = appsManager.installedVersion(forBundleID: info.bundleID) else { return nil }
-        if UpdateChecker.isNewer(fileVersion, than: installed) {
-            return (L("Newer than installed %@", installed), Theme.positive, "arrow.up.circle")
+              !info.bundleID.isEmpty else { return nil }
+
+        let installed: String
+        let installedBuild: String?
+        // For this app, read the running bundle even before the device list loads.
+        if let bundleID = Bundle.main.bundleIdentifier,
+           ProfileMatcher.installed(bundleID, isBuiltFrom: info.bundleID, teamID: nil) {
+            installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+            installedBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        } else {
+            installed = appsManager.installedVersion(forBundleID: info.bundleID) ?? ""
+            installedBuild = nil
         }
-        if UpdateChecker.isNewer(installed, than: fileVersion) {
-            return (L("Older than installed %@", installed), Theme.warning, "arrow.down.circle")
+        guard !installed.isEmpty else { return nil }
+
+        let order = Self.compareVersions(fileVersion, build: info.build,
+                                         installed: installed, installedBuild: installedBuild)
+        let label = Self.versionWithBuild(installed, build: installedBuild)
+        switch order {
+        case .orderedDescending:
+            return (L("Newer than installed %@", label), Theme.positive, "arrow.up.circle")
+        case .orderedAscending:
+            return (L("Older than installed %@", label), Theme.warning, "arrow.down.circle")
+        case .orderedSame:
+            return (L("Same as installed %@", label), Theme.muted, "checkmark.circle")
         }
-        return (L("Same as installed %@", installed), Theme.muted, "checkmark.circle")
+    }
+
+    static func compareVersions(_ version: String, build: String?,
+                                installed: String, installedBuild: String?) -> ComparisonResult {
+        if UpdateChecker.isNewer(version, than: installed) { return .orderedDescending }
+        if UpdateChecker.isNewer(installed, than: version) { return .orderedAscending }
+        guard let build, !build.isEmpty, let installedBuild, !installedBuild.isEmpty else { return .orderedSame }
+        return build.compare(installedBuild, options: [.numeric, .literal])
     }
 
     /// A-38-A1：IPA 行信息 + 图标一次解析（只取可见行，行 .task 触发）：

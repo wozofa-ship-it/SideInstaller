@@ -1595,6 +1595,7 @@ let italianStrings: [String: String] = [
         "Aggiorna",
     "Your sources":
         "Le tue sorgenti",
+    "Download preview IPA": "Scarica l’IPA di anteprima",
     "Check for updates":
         "Cerca aggiornamenti",
     "Copy link":

@@ -22,6 +22,9 @@ final class UpdateChecker: ObservableObject {
     /// confirms the tag names `latestVersion`.
     static let releaseDownloadURL =
         "https://github.com/wozofa-ship-it/SideInstaller/releases/latest/download/SideInstaller.ipa"
+    /// The rolling unsigned build for the preview channel.
+    static let previewDownloadURL =
+        "https://github.com/wozofa-ship-it/SideInstaller/releases/download/ui-preview/SideInstaller-unsigned.ipa"
     /// The API that names the latest release and its assets.
     static let latestReleaseAPIURL =
         "https://api.github.com/repos/wozofa-ship-it/SideInstaller/releases/latest"
