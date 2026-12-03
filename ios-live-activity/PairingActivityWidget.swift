@@ -7,6 +7,7 @@ struct SideInstallerWidgets: WidgetBundle {
     var body: some Widget {
         PairingActivityWidget()
         InstallActivityWidget()
+        HomeShortcutsWidget()
     }
 }
 

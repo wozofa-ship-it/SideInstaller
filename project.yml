@@ -13,8 +13,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.9.230"
-    CURRENT_PROJECT_VERSION: "225"
+    MARKETING_VERSION: "0.9.231"
+    CURRENT_PROJECT_VERSION: "226"
     SIDEINSTALLER_BUILD_CHANNEL: "stable"
     TARGETED_DEVICE_FAMILY: "1,2"
     # aws-lc-rs / idevice are arm64-only here; drop x86_64 sim slice.
@@ -102,6 +102,7 @@ targets:
       # What the activity shows, shared with the app.
       - path: ios-app/PairingActivityAttributes.swift
       - path: ios-app/InstallActivityAttributes.swift
+      - path: ios-app/HomeWidgetDestination.swift
     settings:
       base:
         # Has to stay the app's identifier plus a suffix, or iOS refuses to

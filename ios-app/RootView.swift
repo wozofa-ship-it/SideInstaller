@@ -151,6 +151,7 @@ struct RootView: View {
     /// 证书页与文件页之间传递待签 IPA。
     @StateObject private var certWorkspace = CertWorkspace()
     @State private var page: Page = .files
+    @Binding var homeWidgetDestination: HomeWidgetDestination?
     @State private var showingKeyboard = false
     /// U-UI：安装页改全屏 sheet 后的开关（浮动 pill 与链接/分享入口共用）。
     @State private var showInstallSheet = false
@@ -177,11 +178,25 @@ struct RootView: View {
     /// slides away after the sign-in clears it.
     @State private var shownSignInSheet: SignInSheet?
 
+    init(homeWidgetDestination: Binding<HomeWidgetDestination?>) {
+        _homeWidgetDestination = homeWidgetDestination
+    }
+
     var body: some View {
         tabs
         .environmentObject(certWorkspace)
         // F-2 (0.9.179): the share-in certificate choice sheet.
         .modifier(SigningChoiceSheetModifier())
+        .onChange(of: homeWidgetDestination, initial: true) { _, destination in
+            guard let destination else { return }
+            switch destination {
+            case .apps: page = .apps
+            case .files: page = .files
+            case .downloads: page = .downloads
+            case .sources: page = .sources
+            }
+            homeWidgetDestination = nil
+        }
         // F-3 (0.9.164): a history row's "Show in Downloads" — switch to the
         // Downloads tab; DownloadsListView scrolls to the file itself.
         .onReceive(NotificationCenter.default.publisher(for: Engine.revealDownload)) { _ in

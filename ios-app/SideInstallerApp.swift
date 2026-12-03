@@ -17,6 +17,7 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
 struct SideInstallerApp: App {
     // The one engine, handed to every screen through the environment.
     @State private var engine = Engine.shared
+    @State private var homeWidgetDestination: HomeWidgetDestination?
     // Checks GitHub for a newer release and drives the update banner.
     @StateObject private var updateChecker = UpdateChecker()
     // Held here so every screen redraws when the language setting changes.
@@ -65,7 +66,7 @@ struct SideInstallerApp: App {
         WindowGroup {
             ZStack {
                 if hasAcceptedTOS && hasCompletedAccountSetup {
-                    RootView()
+                    RootView(homeWidgetDestination: $homeWidgetDestination)
                         .environment(engine)
                         .environmentObject(updateChecker)
                         .environmentObject(localizer)
@@ -129,12 +130,12 @@ struct SideInstallerApp: App {
             // an alternative to the document picker.
             .onOpenURL { url in
                 // Handle `sideinstaller://` links: refresh-all from Shortcuts
-                // runs at once; every other link goes through the Engine's
-                // confirmation popup and does nothing until the user says yes.
-                // LocalDevVPN returning to the app carries no action, so it
-                // parses as ignored and is safely dropped.
+                // runs at once, widget links navigate, and install/import
+                // links go through the Engine's confirmation popup.
                 if url.scheme == "sideinstaller" {
-                    if url.host == "refresh-all" {
+                    if let destination = HomeWidgetDestination(url: url) {
+                        homeWidgetDestination = destination
+                    } else if url.host == "refresh-all" {
                         // SIDE-2 C2：以前这里先 post 通知、再直调 refreshAllFromShortcut，
                         // 应用页在前台时通知同步跑 refreshAll() 抢掉 isRefreshing，直调的
                         // LocalDevVPN 交接分支永远走不到。只留直调一个入口。

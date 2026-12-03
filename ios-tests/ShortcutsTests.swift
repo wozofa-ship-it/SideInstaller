@@ -107,3 +107,24 @@ struct ShortcutsTests {
         #expect(!FileManager.default.fileExists(atPath: copy.deletingLastPathComponent().path))
     }
 }
+
+@Suite("Home Screen widget links")
+struct HomeWidgetLinkTests {
+    @Test("Every shortcut links to its own tab", arguments: HomeWidgetDestination.allCases)
+    func widgetLinkRoundTrip(destination: HomeWidgetDestination) {
+        #expect(HomeWidgetDestination(url: destination.url) == destination)
+    }
+
+    @Test("Other actions and malformed routes don't select a tab", arguments: [
+        "sideinstaller://refresh-all",
+        "sideinstaller://install?url=https://example.com/app.ipa",
+        "sideinstaller://open/settings",
+        "sideinstaller://open/apps/extra",
+        "sideinstaller://open/apps?url=https://example.com/app.ipa",
+        "https://open/apps"
+    ])
+    func otherLinks(value: String) throws {
+        let url = try #require(URL(string: value))
+        #expect(HomeWidgetDestination(url: url) == nil)
+    }
+}
