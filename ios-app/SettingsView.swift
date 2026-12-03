@@ -117,7 +117,7 @@ struct SettingsView: View {
     }
 
     private enum Page: Hashable {
-        case account, enterprise, certificates, network, installation, appearance, tools, storage, log
+        case account, enterprise, certificates, network, installation, appearance, location, jit, tools, storage, log
 
         var title: String {
             switch self {
@@ -127,7 +127,9 @@ struct SettingsView: View {
             case .network: L("Network")
             case .installation: L("Install")
             case .appearance: L("Appearance")
-            case .tools: L("Tools")
+            case .location: L("Location spoofing")
+            case .jit: L("JIT")
+            case .tools: L("More tools")
             case .storage: L("Storage and maintenance")
             case .log: L("查看日志")
             }
@@ -141,6 +143,8 @@ struct SettingsView: View {
             case .network: "network"
             case .installation: "arrow.down.circle"
             case .appearance: "circle.lefthalf.filled"
+            case .location: "location"
+            case .jit: "bolt"
             case .tools: "wrench.and.screwdriver"
             case .storage: "internaldrive"
             case .log: "doc.text.magnifyingglass"
@@ -203,38 +207,63 @@ struct SettingsView: View {
 
     private var settingsIndex: some View {
         List {
-            Section {
+            Section(L("Signing")) {
+                settingsLink(.installation)
                 settingsLink(.account)
                 settingsLink(.enterprise)
                 settingsLink(.certificates)
             }
-            Section {
-                settingsLink(.network)
-                settingsLink(.installation)
+            Section(L("Tools")) {
+                settingsLink(.location)
+                settingsLink(.jit)
+                settingsLink(.tools)
+            }
+            Section(L("Device")) {
+                settingsLink(.network, detail: localDevVPNStatusText, detailColor: localDevVPNStatusColor)
                 settingsLink(.appearance)
+                settingsLink(.storage)
             }
             Section {
-                settingsLink(.storage)
-                settingsLink(.tools)
                 settingsLink(.log)
                 Button { showingAbout = true } label: {
-                    HStack {
-                        Label(L("About"), systemImage: "info.circle")
-                        Spacer()
-                        Text(aboutVersionText)
-                            .foregroundStyle(.secondary)
-                    }
+                    settingsRow(L("About"), icon: "info.circle", detail: aboutVersionText)
                 }
-                .foregroundStyle(.primary)
+                .buttonStyle(.plain)
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(10)
     }
 
-    private func settingsLink(_ page: Page) -> some View {
+    private func settingsLink(_ page: Page, detail: String? = nil,
+                              detailColor: Color = .secondary) -> some View {
         NavigationLink(value: page) {
-            Label(page.title, systemImage: page.symbol)
+            settingsRow(page.title, icon: page.symbol, detail: detail, detailColor: detailColor)
         }
+    }
+
+    private func settingsRow(_ title: String, icon: String, detail: String? = nil,
+                             detailColor: Color = .secondary) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 32, height: 32)
+                .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(.primary)
+                if let detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(detailColor)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     private func open(_ page: Page, request: Binding<Bool>) {
@@ -251,6 +280,10 @@ struct SettingsView: View {
             CertsView(manager: certManager)
         case .storage:
             StorageView()
+        case .location:
+            LocationView(manager: locationManager)
+        case .jit:
+            JITView(manager: jitManager)
         default:
             List {
                 settingsContent(for: page)
@@ -285,7 +318,7 @@ struct SettingsView: View {
             toolsSection
         case .log:
             logSection
-        case .enterprise, .certificates, .storage:
+        case .enterprise, .certificates, .storage, .location, .jit:
             EmptyView()
         }
     }
@@ -407,14 +440,8 @@ struct SettingsView: View {
                         ToolRow(icon: "link", color: Theme.tileTeal, title: L("Pairing"))
                     }
                 }
-                NavigationLink { JITView(manager: jitManager) } label: {
-                    ToolRow(icon: "bolt.fill", color: Theme.badgeWarning, title: L("JIT"))
-                }
                 NavigationLink { EntitlementsView(manager: entitlementsManager) } label: {
                     ToolRow(icon: "checklist", color: Theme.badgeWarning, title: L("Entitlements"))
-                }
-                NavigationLink { LocationView(manager: locationManager) } label: {
-                    ToolRow(icon: "location.fill", color: Theme.badgePositive, title: L("Location spoofing"))
                 }
                 NavigationLink { AppSourcesView(manager: sourcesManager, appsManager: appsManager) } label: {
                     ToolRow(icon: "square.stack.3d.down.right", color: Theme.tileTeal, title: L("Sources"),

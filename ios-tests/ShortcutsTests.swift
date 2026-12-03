@@ -150,3 +150,30 @@ struct FileVersionTests {
                                              installed: "0.9.231", installedBuild: nil) == .orderedSame)
     }
 }
+
+@Suite("Enterprise installation links")
+struct EnterpriseInstallLinkTests {
+    @Test("The complete HTTPS manifest URL survives the system handoff")
+    func manifestQuery() throws {
+        let manifest = try #require(URL(string: "https://example.org/My%20App.plist?token=a%2Bb&expiry=42"))
+        let install = try #require(OTAInstallServer.publicInstallURL(manifestURL: manifest))
+        let components = try #require(URLComponents(url: install, resolvingAgainstBaseURL: false))
+        #expect(components.scheme == "itms-services")
+        #expect(components.queryItems == [
+            URLQueryItem(name: "action", value: "download-manifest"),
+            URLQueryItem(name: "url", value: manifest.absoluteString)
+        ])
+    }
+
+    @Test("The handoff refuses invalid or credential-bearing manifest links", arguments: [
+        "http://example.org/app.plist",
+        "file:///app.plist",
+        "https://user:password@example.org/app.plist",
+        "https://example.org/app.plist#fragment",
+        "https:///app.plist"
+    ])
+    func invalidManifest(value: String) throws {
+        let url = try #require(URL(string: value))
+        #expect(OTAInstallServer.publicInstallURL(manifestURL: url) == nil)
+    }
+}

@@ -1513,6 +1513,10 @@ let turkishStrings: [String: String] = [
         "Güncelle",
     "Your sources":
         "Kaynaklarınız",
+    "More tools": "Diğer araçlar",
+    "Enter a public HTTPS link to the enterprise installation manifest.": "Kurumsal yükleme bildiriminin herkese açık HTTPS bağlantısını girin.",
+    "Couldn't open iOS installation. Check the manifest link and try again.": "iOS yüklemesi açılamadı. Bildirim bağlantısını kontrol edip yeniden deneyin.",
+    "Installation requested. Confirm it when iOS asks.": "Yükleme istendi. iOS sorduğunda onaylayın.",
     "Download preview IPA": "Önizleme IPA’sını indir",
     "Check for updates":
         "Güncellemeleri denetle",

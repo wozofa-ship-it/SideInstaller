@@ -1593,6 +1593,10 @@ let vietnameseStrings: [String: String] = [
         "Cập nhật",
     "Your sources":
         "Nguồn của bạn",
+    "More tools": "Công cụ khác",
+    "Enter a public HTTPS link to the enterprise installation manifest.": "Nhập liên kết HTTPS công khai đến tệp kê khai cài đặt doanh nghiệp.",
+    "Couldn't open iOS installation. Check the manifest link and try again.": "Không thể mở trình cài đặt iOS. Hãy kiểm tra liên kết tệp kê khai rồi thử lại.",
+    "Installation requested. Confirm it when iOS asks.": "Đã yêu cầu cài đặt. Hãy xác nhận khi iOS hỏi.",
     "Download preview IPA": "Tải IPA bản thử nghiệm",
     "Check for updates":
         "Kiểm tra cập nhật",

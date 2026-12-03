@@ -56,6 +56,11 @@ struct SideInstallerShortcuts: AppShortcutsProvider {
                     phrases: ["Install an app with \(.applicationName)"],
                     shortTitle: "Install App",
                     systemImageName: "square.and.arrow.down")
+        AppShortcut(intent: InstallEnterpriseManifestIntent(),
+                    phrases: ["用 \(.applicationName) 蜂窝安装",
+                              "Install over cellular with \(.applicationName)"],
+                    shortTitle: "蜂窝安装",
+                    systemImageName: "antenna.radiowaves.left.and.right")
         AppShortcut(intent: ConnectLocalDevVPNIntent(),
                     phrases: ["Connect LocalDevVPN with \(.applicationName)"],
                     shortTitle: "Connect LocalDevVPN",

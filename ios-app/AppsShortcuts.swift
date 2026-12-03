@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import UIKit
 
 // MARK: - Sideloaded apps and install actions
 //
@@ -343,6 +344,39 @@ struct InstallIPAFromURLIntent: AppIntent {
             }
             engine.installSource = .custom
             return try await Shortcuts.install(named: engine.customIPAName ?? link.lastPathComponent)
+        }
+        return .result(dialog: Shortcuts.dialog(message))
+    }
+}
+
+struct InstallEnterpriseManifestIntent: AppIntent {
+    static let title: LocalizedStringResource = "蜂窝安装（企业证书）"
+    static let description = IntentDescription(
+        "打开 iOS 安装确认。请填写企业证书已签名 IPA 的公开 HTTPS 安装清单链接（.plist）。",
+        categoryName: "Install",
+        searchKeywords: ["cellular", "enterprise", "OTA", "manifest", "蜂窝安装", "流量安装"])
+    static let openAppWhenRun = true
+
+    @Parameter(title: "HTTPS 安装清单链接")
+    var manifestURL: URL
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("从 \(\.$manifestURL) 发起蜂窝安装")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let message = try await Shortcuts.run("Install enterprise manifest") {
+            guard let link = OTAInstallServer.publicInstallURL(manifestURL: manifestURL) else {
+                throw ShortcutError(L("Enter a public HTTPS link to the enterprise installation manifest."))
+            }
+            let opened = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                UIApplication.shared.open(link, options: [:]) { continuation.resume(returning: $0) }
+            }
+            guard opened else {
+                throw ShortcutError(L("Couldn't open iOS installation. Check the manifest link and try again."))
+            }
+            return L("Installation requested. Confirm it when iOS asks.")
         }
         return .result(dialog: Shortcuts.dialog(message))
     }

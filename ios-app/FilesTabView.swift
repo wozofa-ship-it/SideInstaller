@@ -1136,7 +1136,8 @@ struct FilesTabView: View {
                             // 解析成 iOS 18+ 的 async 重载，Button 闭包里编不过
                             // （0.9.104 首查唯一红字）。Engine 同款：带 completionHandler
                             // 的同步重载 + Task { @MainActor in } 写状态。
-                            guard let link = OTAInstallServer.publicInstallURL(manifestR2URL: manifestR2) else {
+                            guard let manifest = URL(string: manifestR2),
+                                  let link = OTAInstallServer.publicInstallURL(manifestURL: manifest) else {
                                 fileInstallErrorText = L("Cellular install couldn't open the system installer: check the R2 links, or use pairing install instead.")
                                 otaRecord = nil
                                 return
@@ -1547,12 +1548,12 @@ struct FilesTabView: View {
                 fileHomeAction(L("导入文件"), icon: "plus", keepsLabelOnOneLine: true) {
                     showImporter = true
                 }
-                fileHomeAction(L("Install IPA"), icon: "square.and.arrow.down",
-                               keepsLabelOnOneLine: true, action: openInstall)
+                fileHomeAction(L("Install IPA"), icon: "arrow.down.app",
+                               keepsLabelOnOneLine: true, prominent: true, action: openInstall)
             }
             VStack(spacing: 6) {
                 fileHomeAction(L("导入文件"), icon: "plus") { showImporter = true }
-                fileHomeAction(L("Install IPA"), icon: "square.and.arrow.down", action: openInstall)
+                fileHomeAction(L("Install IPA"), icon: "arrow.down.app", prominent: true, action: openInstall)
             }
         }
         .padding(.horizontal, 16)
@@ -1561,15 +1562,15 @@ struct FilesTabView: View {
     }
 
     private func fileHomeAction(_ title: String, icon: String, keepsLabelOnOneLine: Bool = false,
-                                action: @escaping () -> Void) -> some View {
+                                prominent: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: keepsLabelOnOneLine, vertical: true)
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(Theme.accent)
-                .background(Theme.accent.opacity(0.1),
+                .foregroundStyle(prominent ? Color.white : Theme.accent)
+                .background(prominent ? Theme.blue : Theme.accent.opacity(0.1),
                             in: RoundedRectangle(cornerRadius: Theme.controlRadius))
                 .contentShape(Rectangle())
         }

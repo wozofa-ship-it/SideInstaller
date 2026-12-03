@@ -183,9 +183,17 @@ final class OTAInstallServer: ObservableObject {
         return url
     }
 
-    /// itms-services 安装链接（manifest 直链按 query 编码，onReady 同款写法）。
-    static func publicInstallURL(manifestR2URL: String) -> URL? {
-        let encoded = manifestR2URL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&"))) ?? manifestR2URL
+    /// Encodes the entire HTTPS URL as one value, including any signed query.
+    nonisolated static func publicInstallURL(manifestURL: URL) -> URL? {
+        guard let manifest = URLComponents(url: manifestURL, resolvingAgainstBaseURL: false),
+              manifest.scheme?.lowercased() == "https",
+              let host = manifest.host, !host.isEmpty,
+              manifest.user == nil, manifest.password == nil, manifest.fragment == nil else { return nil }
+
+        let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+        guard let encoded = manifestURL.absoluteString.addingPercentEncoding(withAllowedCharacters: unreserved) else {
+            return nil
+        }
         return URL(string: "itms-services://?action=download-manifest&url=\(encoded)")
     }
 

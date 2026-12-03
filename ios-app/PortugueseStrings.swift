@@ -1586,6 +1586,10 @@ let portugueseStrings: [String: String] = [
         "Atualizar",
     "Your sources":
         "Suas fontes",
+    "More tools": "Mais ferramentas",
+    "Enter a public HTTPS link to the enterprise installation manifest.": "Informe um link HTTPS público para o manifesto de instalação empresarial.",
+    "Couldn't open iOS installation. Check the manifest link and try again.": "Não foi possível abrir a instalação do iOS. Verifique o link do manifesto e tente novamente.",
+    "Installation requested. Confirm it when iOS asks.": "Instalação solicitada. Confirme quando o iOS pedir.",
     "Download preview IPA": "Baixar IPA de prévia",
     "Check for updates":
         "Verificar atualizações",
