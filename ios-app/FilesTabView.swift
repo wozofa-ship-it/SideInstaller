@@ -309,6 +309,7 @@ struct FilesTabView: View {
     @State private var renewalSources: [RenewalSourceEntry] = []
     /// 点行弹出的底部动作菜单正在操作的行（nil = 不弹）。
     @State private var actionItem: LocalFileItem?
+    @State private var actionAfterFileSheet: (() -> Void)?
     /// 待确认删除的单个文件（行菜单/行内按钮/详情页点删除后先弹确认）。
     @State private var pendingDeleteItem: LocalFileItem?
     /// B-2 (0.9.166): a move waiting on the user to confirm it — the file
@@ -842,118 +843,106 @@ struct FilesTabView: View {
         opFailed = false
     }
 
-    /// 文件行统一动作集：点行底部菜单与长按菜单共用同一批按钮，
-    /// 适用性按行类型裁剪——IPA 全套；非 IPA 文件除签名/安装/提取库
-    /// 外都有；文件夹只留重命名/移动/复制/删除。提取库映射到现有的
-    /// Mach-O 依赖查看；查看文件位置不另震（切栏变化会震一次）。
-    /// useIcons 为真时用 Label + 图标（长按菜单），否则纯文字（底部菜单）。
     @ViewBuilder
-    private func fileActionButtons(for item: LocalFileItem, useIcons: Bool) -> some View {
-        if item.isIPA {
-            Button {
-                CZFHaptics.impact(.light)
-                workspace.selectedIPA = item.url
-                workspace.openEnterpriseSign = true
-                actionItem = nil
-            } label: {
-                if useIcons { Label(L("签名"), systemImage: "checkmark.seal") } else { Text(L("签名")) }
-            }
+    private func packageActions(for item: LocalFileItem, record: SignedIPARecord?) -> some View {
+        fileAction(L("签名"), icon: "checkmark.seal") {
+            CZFHaptics.impact(.light)
+            workspace.selectedIPA = item.url
+            workspace.openEnterpriseSign = true
+        }
+        fileAction(item.isSigned ? L("Pairing Install") : L("Install"), icon: "arrow.down.app") {
+            CZFHaptics.impact(.light)
             if item.isSigned {
-                Button {
-                    CZFHaptics.impact(.light)
-                    installSignedFile(item)
-                    actionItem = nil
-                } label: {
-                    if useIcons { Label(L("Install"), systemImage: "square.and.arrow.down") } else { Text(L("Install")) }
-                }
+                installSignedFile(item)
+            } else {
+                installUnsignedFile(item)
             }
-            if !item.isSigned {
-                Button {
-                    CZFHaptics.impact(.light)
-                    installUnsignedFile(item)
-                    actionItem = nil
-                } label: {
-                    if useIcons { Label(L("Install"), systemImage: "square.and.arrow.down") } else { Text(L("Install")) }
-                }
-                .disabled(installingFileID != nil)
+        }
+        .disabled(!item.isSigned && installingFileID != nil)
+        if let record {
+            fileAction(L("Cellular Install (OTA)"), icon: "antenna.radiowaves.left.and.right") {
+                startOTAInstall(record: record)
             }
-            Button {
-                CZFHaptics.impact(.light)
-                machoItem = item
-                actionItem = nil
-            } label: {
-                if useIcons { Label(L("提取库"), systemImage: "list.bullet.rectangle") } else { Text(L("提取库")) }
-            }
+        }
+    }
+
+    @ViewBuilder
+    private func fileManagementActions(for item: LocalFileItem) -> some View {
+        if item.isIPA {
+            fileAction(L("提取库"), icon: "list.bullet.rectangle") { machoItem = item }
         }
         if !item.isDirectory {
-            Button {
-                CZFHaptics.impact(.light)
-                detailItem = item
-                actionItem = nil
-            } label: {
-                if useIcons { Label(L("详情"), systemImage: "info.circle") } else { Text(L("详情")) }
-            }
-            Button {
-                CZFHaptics.impact(.light)
-                shareFile(item)
-                actionItem = nil
-            } label: {
-                if useIcons { Label(L("分享"), systemImage: "square.and.arrow.up") } else { Text(L("分享")) }
-            }
-            Button {
-                locateFile(item)
-                actionItem = nil
-            } label: {
-                if useIcons { Label(L("查看文件位置"), systemImage: "magnifyingglass") } else { Text(L("查看文件位置")) }
-            }
+            fileAction(L("分享"), icon: "square.and.arrow.up") { shareFile(item) }
+            fileAction(L("查看文件位置"), icon: "magnifyingglass") { locateFile(item) }
         }
-        Button {
+        fileAction(L("重命名"), icon: "pencil") {
             renameText = item.name
             renameItem = item
-            actionItem = nil
-        } label: {
-            if useIcons { Label(L("重命名"), systemImage: "pencil") } else { Text(L("重命名")) }
         }
-        Button {
-            moveItem = item
-            actionItem = nil
-        } label: {
-            if useIcons { Label(L("移动"), systemImage: "folder") } else { Text(L("移动")) }
-        }
-        Button {
-            duplicate(item)
-            actionItem = nil
-        } label: {
-            if useIcons { Label(L("Copy"), systemImage: "doc.on.doc") } else { Text(L("Copy")) }
-        }
-        .disabled(opBusy)
-        if !item.isDirectory {
-            Button {
-                zipSingle(item)
-                actionItem = nil
-            } label: {
-                if useIcons { Label(L("压缩成 ZIP"), systemImage: "archivebox") } else { Text(L("压缩成 ZIP")) }
-            }
+        fileAction(L("移动"), icon: "folder") { moveItem = item }
+        fileAction(L("Copy"), icon: "doc.on.doc") { duplicate(item) }
             .disabled(opBusy)
-            if item.isZip {
-                Button {
-                    unzip(item)
-                    actionItem = nil
-                } label: {
-                    if useIcons { Label(L("解压"), systemImage: "tray.and.arrow.up") } else { Text(L("解压")) }
-                }
+        if !item.isDirectory {
+            fileAction(L("压缩成 ZIP"), icon: "archivebox") { zipSingle(item) }
                 .disabled(opBusy)
+            if item.isZip {
+                fileAction(L("解压"), icon: "tray.and.arrow.up") { unzip(item) }
+                    .disabled(opBusy)
             }
         }
-        Button(role: .destructive) {
-            CZFHaptics.impact(.light)
-            // B-1（shareFile 同例）：菜单本身正在收起，pendingDeleteItem
-            // 推迟一轮 runloop 再立，免得确认弹窗被收起中的 presentation 吞掉；
-            // actionItem = nil 仍立即执行，菜单马上收起。
-            DispatchQueue.main.async { pendingDeleteItem = item }
-            actionItem = nil
+        fileAction(L("Delete"), icon: "trash", role: .destructive) { pendingDeleteItem = item }
+    }
+
+    private func fileAction(_ title: String, icon: String, role: ButtonRole? = nil,
+                            action: @escaping () -> Void) -> some View {
+        Button(role: role) {
+            if actionItem != nil {
+                // Wait for dismissal before presenting another sheet or confirmation.
+                actionAfterFileSheet = action
+                actionItem = nil
+            } else {
+                DispatchQueue.main.async { action() }
+            }
         } label: {
-            if useIcons { Label(L("Delete"), systemImage: "trash") } else { Text(L("Delete")) }
+            Label(title, systemImage: icon)
+        }
+    }
+
+    private func signedRecord(for item: LocalFileItem) -> SignedIPARecord? {
+        guard item.isIPA, item.isInSignedDir else { return nil }
+        let directory = String(item.relativeDir.dropFirst("Signed".count))
+        let key = directory.isEmpty ? item.name : String(directory.dropFirst()) + "/" + item.name
+        return signedRecords.first { $0.pathKey == key }
+    }
+
+    private func fileActionsSheet(for item: LocalFileItem) -> some View {
+        let record = signedRecord(for: item)
+        return NavigationStack {
+            List {
+                if item.isIPA {
+                    Section {
+                        packageActions(for: item, record: record)
+                    } footer: {
+                        if record == nil {
+                            Text(L("For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed."))
+                        }
+                    }
+                }
+                Section(L("More actions")) {
+                    if !item.isDirectory {
+                        fileAction(L("详情"), icon: "info.circle") { detailItem = item }
+                    }
+                    fileManagementActions(for: item)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(item.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L("Done")) { actionItem = nil }
+                }
+            }
         }
     }
 
@@ -1456,19 +1445,12 @@ struct FilesTabView: View {
         } message: {
             Text(opErrorMessage ?? "")
         }
-        // 点行弹出的底部动作菜单：与长按菜单同一动作集（见 fileActionButtons），
-        // 适用性按行类型裁剪；查看文件位置切到该行所在的切栏 + 文件夹
-        // 并清搜索，让行直接可见。
-        .confirmationDialog("", isPresented: Binding(
-            get: { actionItem != nil },
-            set: { if !$0 { actionItem = nil } }
-        )) {
-            if let item = actionItem {
-                fileActionButtons(for: item, useIcons: false)
-            }
-            Button(L("Cancel"), role: .cancel) {
-                actionItem = nil
-            }
+        .sheet(item: $actionItem, onDismiss: {
+            let action = actionAfterFileSheet
+            actionAfterFileSheet = nil
+            action?()
+        }) { item in
+            fileActionsSheet(for: item)
         }
         .alert(L("重命名"), isPresented: Binding(
             get: { renameItem != nil },
@@ -2448,19 +2430,22 @@ struct FilesTabView: View {
                 // 点文件夹行就进文件夹（轻松签文件列表同款入口，
                 // 不藏在详情或长按里）。
                 currentDir = folderPath(item)
-            } else if item.isIPA {
-                // 点 IPA 行弹底部动作菜单（轻松签文件列表同款）。
-                actionItem = item
             } else {
-                // 非 IPA 文件行点按同样弹底部动作菜单（按文件类型
-                // 裁剪后的子集），不再点着没事；长按菜单仍在。
                 actionItem = item
             }
         }
         .contextMenu {
-            // 与点行底部菜单同一动作集（见 fileActionButtons），
-            // 适用性按行类型裁剪；文件夹只留重命名/移动/复制/删除。
-            fileActionButtons(for: item, useIcons: true)
+            if item.isIPA {
+                packageActions(for: item, record: signedRecord(for: item))
+            }
+            if !item.isDirectory {
+                fileAction(L("详情"), icon: "info.circle") { detailItem = item }
+            }
+            Menu {
+                fileManagementActions(for: item)
+            } label: {
+                Label(L("More actions"), systemImage: "ellipsis.circle")
+            }
         }
     }
 

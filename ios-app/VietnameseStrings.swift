@@ -1593,6 +1593,7 @@ let vietnameseStrings: [String: String] = [
         "Cập nhật",
     "Your sources":
         "Nguồn của bạn",
+    "For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed.": "Để cài bằng dữ liệu di động, hãy ký IPA bằng chứng chỉ doanh nghiệp rồi mở trong mục Đã ký.",
     "Copy manifest link for Shortcuts": "Sao chép liên kết tệp kê khai cho Phím tắt",
     "Couldn't download the installation manifest (HTTP %d).": "Không tải được tệp kê khai cài đặt (HTTP %d).",
     "The link did not return a valid installation manifest with an HTTPS IPA.": "Liên kết không trả về tệp kê khai cài đặt hợp lệ chứa IPA qua HTTPS.",

@@ -1513,6 +1513,7 @@ let turkishStrings: [String: String] = [
         "Güncelle",
     "Your sources":
         "Kaynaklarınız",
+    "For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed.": "Hücresel bağlantıyla yüklemek için bu IPA’yı kurumsal sertifikayla imzalayın ve İmzalı bölümünden açın.",
     "Copy manifest link for Shortcuts": "Kestirmeler için bildirim bağlantısını kopyala",
     "Couldn't download the installation manifest (HTTP %d).": "Yükleme bildirimi indirilemedi (HTTP %d).",
     "The link did not return a valid installation manifest with an HTTPS IPA.": "Bağlantı, HTTPS üzerinden bir IPA içeren geçerli bir yükleme bildirimi döndürmedi.",

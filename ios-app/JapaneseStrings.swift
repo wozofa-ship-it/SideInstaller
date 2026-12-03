@@ -1561,6 +1561,7 @@ let japaneseStrings: [String: String] = [
         "アップデート",
     "Your sources":
         "追加したソース",
+    "For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed.": "モバイル通信でインストールするには、企業向け証明書でこの IPA に署名し、「署名済み」から開いてください。",
     "Copy manifest link for Shortcuts": "ショートカット用にマニフェストリンクをコピー",
     "Couldn't download the installation manifest (HTTP %d).": "インストールマニフェストをダウンロードできませんでした（HTTP %d）。",
     "The link did not return a valid installation manifest with an HTTPS IPA.": "リンクから HTTPS の IPA を含む有効なインストールマニフェストを取得できませんでした。",

@@ -1562,6 +1562,7 @@ let koreanStrings: [String: String] = [
         "업데이트",
     "Your sources":
         "내 소스",
+    "For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed.": "셀룰러로 설치하려면 기업용 인증서로 이 IPA에 서명한 다음 서명됨에서 여세요.",
     "Copy manifest link for Shortcuts": "단축어용 매니페스트 링크 복사",
     "Couldn't download the installation manifest (HTTP %d).": "설치 매니페스트를 다운로드할 수 없습니다(HTTP %d).",
     "The link did not return a valid installation manifest with an HTTPS IPA.": "링크가 HTTPS IPA가 포함된 유효한 설치 매니페스트를 반환하지 않았습니다.",

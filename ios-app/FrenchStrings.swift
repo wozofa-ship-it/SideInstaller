@@ -1601,6 +1601,7 @@ let frenchStrings: [String: String] = [
         "Mettre à jour",
     "Your sources":
         "Vos sources",
+    "For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed.": "Pour installer via les données mobiles, signez cet IPA avec un certificat d’entreprise, puis ouvrez-le dans Signés.",
     "Copy manifest link for Shortcuts": "Copier le lien du manifeste pour Raccourcis",
     "Couldn't download the installation manifest (HTTP %d).": "Impossible de télécharger le manifeste d’installation (HTTP %d).",
     "The link did not return a valid installation manifest with an HTTPS IPA.": "Le lien n’a pas renvoyé de manifeste d’installation valide contenant un IPA en HTTPS.",
