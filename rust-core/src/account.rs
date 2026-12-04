@@ -275,6 +275,7 @@ pub unsafe fn apple_signin(
     storage_dir: *const c_char,
     remember_session: i32,
     team_id: *const c_char,
+    force_team_picker: i32,
     twofa_cb: TwoFactorCb,
     team_cb: TeamCb,
     ctx: *mut c_void,
@@ -314,6 +315,7 @@ pub unsafe fn apple_signin(
                 &mut dev_session,
                 teams,
                 Some(wanted.as_str()).filter(|id| !id.is_empty()),
+                force_team_picker != 0,
                 |choices| ask_team(team_cb, &team_ctx, choices),
                 "Apple ID",
             )

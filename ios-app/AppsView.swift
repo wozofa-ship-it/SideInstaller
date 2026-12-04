@@ -666,6 +666,10 @@ final class SideloadedAppsManager: ObservableObject {
         // 只有自动巡检入口（onlyBundleIDs != nil 且非界面入口）只写日志、
         // 不置 lastError：它没有界面可弹，后台一轮也不该弹前台弹窗。
         let showsFailure = onlyBundleIDs == nil || fromUI
+        if engine.choosingSigningTeam {
+            if showsFailure { lastError = L("Finish choosing a signing team first.") }
+            return nil
+        }
         if isRefreshing {
             if showsFailure {
                 lastError = L("A refresh is already running. Wait for it to finish, then try again.")

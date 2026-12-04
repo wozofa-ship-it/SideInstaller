@@ -383,6 +383,18 @@ struct SettingsView: View {
                     }
                 }
             }
+            if accounts.active != nil {
+                Button { engine.chooseSigningTeam() } label: {
+                    if engine.choosingSigningTeam {
+                        ProgressView(L("Choose signing team"))
+                    } else {
+                        Label(L("Choose signing team"), systemImage: "person.2")
+                    }
+                }
+                if let error = engine.signingTeamChoiceError {
+                    Text(error).font(.footnote).foregroundStyle(Theme.negative)
+                }
+            }
             if accounts.accounts.isEmpty {
                 Text(L("No Apple ID saved yet. Add one and SideInstaller will use it for every sign-in."))
                     .font(.subheadline)
@@ -410,7 +422,7 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.muted)
             }
         }
-        .disabled(engine.isRunning || appsManager.isRefreshing)
+        .disabled(engine.isRunning || engine.batchUpdateRunning || appsManager.isRefreshing || engine.choosingSigningTeam)
         // On the section, apart from the Form's alerts, so they don't conflict.
         .alert(L("Pick the team again?"),
                isPresented: Binding(get: { pendingTeamReset != nil },

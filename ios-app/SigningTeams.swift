@@ -189,7 +189,7 @@ struct TeamSheet: View {
         var text = L("A free team's apps last 7 days; a paid team's last a year.")
             + " " + L("An app installed with another team isn't replaced: signing it with this one installs a second copy.")
         if question.remembers {
-            text += " " + L("SideInstaller remembers the pick for this Apple ID. To pick again, open Settings › Account, swipe the Apple ID left and tap Team.")
+            text += " " + L("SideInstaller remembers the pick for this Apple ID. You can change it in Settings › Account.")
         }
         return text
     }

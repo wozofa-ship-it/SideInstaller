@@ -709,6 +709,9 @@ final class Engine {
     /// Team ID of the signed-in account, parsed from the sign-in summary. Only
     /// apps signed by this team can be refreshed in place.
     private(set) var signingTeamID: String?
+    private(set) var choosingSigningTeam = false
+    private(set) var signingTeamChoiceError: String?
+    private(set) var signingTeamChoiceRevision = 0
     /// UserDefaults key persisting the last signed-in team across launches,
     /// so the refresh list can leave other teams' apps out from a cold start,
     /// before any sign-in has happened this run.
@@ -1000,6 +1003,10 @@ final class Engine {
         // real is lost.
         lastError = nil
         guide = nil
+        guard !choosingSigningTeam else {
+            lastError = L("Finish choosing a signing team first.")
+            return
+        }
         // B-3 (0.9.163): a pairing file being generated drops the device
         // link when it finishes (`pairThisDevice`), so an install started
         // now would lose its link mid-run — refuse until generation is
@@ -1736,6 +1743,26 @@ final class Engine {
         try await signIn(updatingChecklist: false)
     }
 
+    @MainActor
+    func chooseSigningTeam() {
+        guard !choosingSigningTeam, !isRunning, !batchUpdateRunning,
+              !SideloadedAppsManager.shared.isRefreshing else { return }
+        signingTeamChoiceError = nil
+        choosingSigningTeam = true
+        Task { @MainActor in
+            defer { choosingSigningTeam = false }
+            do {
+                try await signIn(updatingChecklist: false, purpose: .teamSelection, forceTeamPicker: true)
+                signingTeamChoiceRevision += 1
+            } catch is CancellationError {
+                return
+            } catch {
+                let message = error.localizedDescription
+                if message != Self.noTeamPickedMessage { signingTeamChoiceError = message }
+            }
+        }
+    }
+
     /// Frees the cached sign-in session so the next run signs in as the active
     /// account. Called when credentials change. Runs on `signQueue`, which owns
     /// `signSession`.
@@ -1810,8 +1837,8 @@ final class Engine {
     /// background sign-in; see `finishedRuns`.
     @MainActor
     private func signIn(updatingChecklist: Bool = true, run: Int? = nil,
-                        purpose: AppleSignInPurpose = .install) async throws {
-        if signSession != nil {
+                        purpose: AppleSignInPurpose = .install, forceTeamPicker: Bool = false) async throws {
+        if !forceTeamPicker, signSession != nil {
             log("Already signed in this session — skipping.")
             if updatingChecklist { setStep(.signIn, .done) }
             return
@@ -1831,7 +1858,7 @@ final class Engine {
         // 先看世代，不看会话在不在。
         guard generation == signInGeneration else { throw CancellationError() }
         // A sign-in that went first may have signed this session in.
-        if signSession != nil {
+        if !forceTeamPicker, signSession != nil {
             log("Already signed in this session — skipping.")
             if updatingChecklist { setStep(.signIn, .done) }
             return
@@ -1863,7 +1890,8 @@ final class Engine {
             }
             do {
                 let summary = try await onSignQueue {
-                    try self.performSignIn(id: id, pw: pw, ani: ani, dir: dir, team: team, ticket: ticket)
+                    try self.performSignIn(id: id, pw: pw, ani: ani, dir: dir, team: team,
+                                           forceTeamPicker: forceTeamPicker, ticket: ticket)
                 }
                 // A21-1：切账号后完成的旧登录作废——刚登好的会话放掉、清掉
                 // performSignIn 已写回的旧团队，再报取消。
@@ -1975,7 +2003,7 @@ final class Engine {
     /// account is no longer on it, Rust asks (`answerTeam`) when there's more
     /// than one.
     private func performSignIn(id: String, pw: String, ani: String, dir: String,
-                               team: String?, ticket: AppleSignInTicket) throws -> String {
+                               team: String?, forceTeamPicker: Bool, ticket: AppleSignInTicket) throws -> String {
         defer { endSignInQuestions(for: ticket) }
         log("Apple ID sign-in for \(LogRedactor.maskAppleID(id)) via anisette \(Self.oneLine(ani)) …")
         var session: OpaquePointer?
@@ -1983,7 +2011,7 @@ final class Engine {
         var error: UnsafeMutablePointer<CChar>?
         // 1 = save and reuse the developer session, so repeat sign-ins skip
         // Apple authentication until the token expires.
-        let rc = si_apple_signin(id, pw, ani, "SideInstaller", dir, 1, team ?? "",
+        let rc = si_apple_signin(id, pw, ani, "SideInstaller", dir, 1, team ?? "", forceTeamPicker ? 1 : 0,
                                  appleSignInTwoFactorCallback, appleSignInTeamCallback, ticket.context,
                                  &session, &summary, &error)
         if rc == 0 {
@@ -6705,9 +6733,11 @@ final class Engine {
             // The account got past two-factor, so the question takes the
             // sheet over from it.
             if self.twoFactor?.signIn == ticket.id { self.twoFactor = nil }
+            let preferredID = AccountStore.shared.team(for: ticket.appleID)?.teamId
+            let selection = teams.first { $0.teamId == preferredID } ?? suggested
             self.teamQuestion = TeamQuestion(request: request.id, signIn: ticket.id,
                                              appleID: ticket.appleID, teams: teams,
-                                             suggested: suggested,
+                                             suggested: selection,
                                              remembers: AccountStore.shared.isSaved(ticket.appleID))
             let kinds = teams.map(\.kind.rawValue).joined(separator: ", ")
             self.log("\(ticket.purpose.name): this Apple Account is on \(teams.count) developer teams (\(kinds)) — asking which signs.")

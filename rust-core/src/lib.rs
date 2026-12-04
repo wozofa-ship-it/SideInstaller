@@ -222,6 +222,7 @@ pub unsafe extern "C" fn si_probe_pairing_port(
 /// developer session is reused while valid and new ones are saved (see
 /// `apple_session`). `team_id` names the team that signs; `team_cb` is asked
 /// which when the account isn't on it and is on more than one (see `team`).
+/// A nonzero `force_team_picker` asks even with one or a remembered team.
 ///
 /// # Safety
 /// See `account::apple_signin`.
@@ -235,6 +236,7 @@ pub unsafe extern "C" fn si_apple_signin(
     storage_dir: *const c_char,
     remember_session: i32,
     team_id: *const c_char,
+    force_team_picker: i32,
     twofa_cb: TwoFactorCb,
     team_cb: TeamCb,
     ctx: *mut c_void,
@@ -244,7 +246,7 @@ pub unsafe extern "C" fn si_apple_signin(
 ) -> i32 {
     account::apple_signin(
         apple_id, password, anisette_url, machine_name, storage_dir, remember_session, team_id,
-        twofa_cb, team_cb, ctx, out_session, out_summary, out_error,
+        force_team_picker, twofa_cb, team_cb, ctx, out_session, out_summary, out_error,
     )
 }
 

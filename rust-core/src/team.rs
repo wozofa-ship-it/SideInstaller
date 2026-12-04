@@ -114,9 +114,12 @@ pub(crate) enum Pick {
     Ask,
 }
 
-/// `wanted` when the account is on it, the only team when there's one, and
-/// otherwise the question.
-pub(crate) fn decide(teams: &[DeveloperTeam], wanted: Option<&str>) -> Pick {
+/// An explicit request always opens the picker. Automatic sign-in reuses
+/// `wanted` when available, or the only team when there is just one.
+pub(crate) fn decide(teams: &[DeveloperTeam], wanted: Option<&str>, force_picker: bool) -> Pick {
+    if force_picker {
+        return Pick::Ask;
+    }
     if let Some(index) = wanted.and_then(|id| teams.iter().position(|t| t.team_id == id)) {
         return Pick::Team(index);
     }
@@ -156,6 +159,7 @@ pub(crate) async fn pick(
     dev: &mut DeveloperSession,
     mut teams: Vec<DeveloperTeam>,
     wanted: Option<&str>,
+    force_picker: bool,
     ask: impl FnOnce(&[Choice]) -> Option<String>,
     label: &str,
 ) -> Result<DeveloperTeam, String> {
@@ -172,7 +176,7 @@ pub(crate) async fn pick(
     if let Some(id) = wanted.filter(|id| !teams.iter().any(|t| t.team_id == *id)) {
         tracing::info!("{label}: team {id} isn't one of this Apple Account's teams any more");
     }
-    let index = match decide(&teams, wanted) {
+    let index = match decide(&teams, wanted, force_picker) {
         Pick::Team(index) => index,
         Pick::Ask => {
             let kinds = match list_kinds(dev).await {
@@ -338,23 +342,25 @@ mod tests {
     #[test]
     fn the_remembered_team_signs_without_a_question() {
         let teams = two_teams();
-        assert_eq!(decide(&teams, Some("FGHIJ67890")), Pick::Team(1));
-        assert_eq!(decide(&teams, Some("ABCDE12345")), Pick::Team(0));
+        assert_eq!(decide(&teams, Some("FGHIJ67890"), false), Pick::Team(1));
+        assert_eq!(decide(&teams, Some("ABCDE12345"), false), Pick::Team(0));
     }
 
     #[test]
     fn more_than_one_team_and_none_remembered_asks() {
         let teams = two_teams();
-        assert_eq!(decide(&teams, None), Pick::Ask);
+        assert_eq!(decide(&teams, None, false), Pick::Ask);
         // A team the account is no longer on.
-        assert_eq!(decide(&teams, Some("ZZZZZ99999")), Pick::Ask);
+        assert_eq!(decide(&teams, Some("ZZZZZ99999"), false), Pick::Ask);
     }
 
     #[test]
     fn one_team_signs_whatever_was_remembered() {
         let teams = vec![team("ABCDE12345", Some("Frizzle"))];
-        assert_eq!(decide(&teams, None), Pick::Team(0));
-        assert_eq!(decide(&teams, Some("FGHIJ67890")), Pick::Team(0));
+        assert_eq!(decide(&teams, Some("ABCDE12345"), true), Pick::Ask);
+        assert_eq!(decide(&teams, None, true), Pick::Ask);
+        assert_eq!(decide(&teams, None, false), Pick::Team(0));
+        assert_eq!(decide(&teams, Some("FGHIJ67890"), false), Pick::Team(0));
     }
 
     #[test]

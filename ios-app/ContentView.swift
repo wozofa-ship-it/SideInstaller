@@ -857,11 +857,11 @@ struct ContentView: View {
                 if accountPrecheckState(engine) != .ok {
                     preflightRow(title: L("Team"), state: .blocked, detail: L("去设置页登录 Apple ID 并填好密码"),
                                  fixTitle: L("去设置")) { NotificationCenter.default.post(name: Engine.revealAccount, object: nil) }
-                } else if let team = accounts.team(for: engine.normalizedAppleID) {
-                    preflightRow(title: L("Team"), state: .ok, detail: team.label)
+                } else if let team = installTeamLabel {
+                    preflightRow(title: L("Team"), state: .ok, detail: team)
                 } else {
                     preflightRow(title: L("Team"), state: .warn, detail: L("首次登录时选择"),
-                                 fixTitle: L("去设置")) { NotificationCenter.default.post(name: Engine.revealAccount, object: nil) }
+                                 fixTitle: L("Choose signing team")) { engine.chooseSigningTeam() }
                 }
             }
         }
@@ -919,6 +919,10 @@ struct ContentView: View {
     /// sign session, so the run's sign-in can't skip on the old
     /// session and sign with the wrong account.
     @ViewBuilder
+    private var installTeamLabel: String? {
+        accounts.team(for: engine.normalizedAppleID)?.label ?? accounts.active?.teamID
+    }
+
     private var accountTeamPicker: some View {
         PanelCard {
             VStack(alignment: .leading, spacing: Theme.spacingSmall) {
@@ -956,20 +960,28 @@ struct ContentView: View {
                     Text(L("Team"))
                         .font(.subheadline.weight(.semibold))
                     Spacer(minLength: 8)
-                    if let team = accounts.team(for: engine.normalizedAppleID) {
-                        Text(team.label)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.muted)
-                            .lineLimit(1)
-                        Button(L("换团队")) { accounts.forgetTeam(for: engine.normalizedAppleID) }
-                            .font(.footnote.weight(.semibold))
-                            .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-                            .controlSize(.small)
-                    } else {
-                        Text(L("首次登录时选择"))
-                            .font(.footnote)
-                            .foregroundStyle(Theme.muted)
+                    if engine.choosingSigningTeam {
+                        ProgressView()
+                            .accessibilityLabel(L("Choose signing team"))
+                    } else if !accounts.accounts.isEmpty {
+                        Button { engine.chooseSigningTeam() } label: {
+                            HStack(spacing: 5) {
+                                Text(installTeamLabel ?? L("Choose signing team"))
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .accessibilityHidden(true)
+                            }
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Theme.accent)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(engine.isRunning || engine.batchUpdateRunning)
                     }
+                }
+                if let error = engine.signingTeamChoiceError {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.negative)
                 }
             }
         }

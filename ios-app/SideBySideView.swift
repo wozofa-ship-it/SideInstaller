@@ -1404,7 +1404,7 @@ final class SideBySideManager: ObservableObject {
         var summary: UnsafeMutablePointer<CChar>?
         var error: UnsafeMutablePointer<CChar>?
         // 0 = don't save the session: it may be someone else's Apple ID.
-        let rc = si_apple_signin(id, pw, anisette, "SideInstaller", dir, 0, team ?? "",
+        let rc = si_apple_signin(id, pw, anisette, "SideInstaller", dir, 0, team ?? "", 0,
                                  appleSignInTwoFactorCallback, appleSignInTeamCallback, ticket.context,
                                  &session, &summary, &error)
         if rc == 0 {

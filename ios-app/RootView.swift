@@ -302,6 +302,11 @@ struct RootView: View {
             entitlementsManager.signOut()
             sideBySideManager.signOut()
         }
+        .onChange(of: engine.signingTeamChoiceRevision) { _, _ in
+            certManager.signOut()
+            entitlementsManager.signOut()
+            sideBySideManager.signOut()
+        }
         .tint(Theme.accent)
         // 外观只听 App 入口的 SIDAppearance 档（SideInstallerApp 的
         // .preferredColorScheme），这里不再硬编码 .dark，否则主界面

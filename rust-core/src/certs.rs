@@ -149,6 +149,7 @@ pub unsafe fn cert_signin(
                 &mut dev,
                 teams,
                 Some(wanted.as_str()).filter(|id| !id.is_empty()),
+                false,
                 |choices| ask_team(team_cb, &team_ctx, choices),
                 "Certs",
             )

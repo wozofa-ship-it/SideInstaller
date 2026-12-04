@@ -8,6 +8,7 @@ enum AppleSignInPurpose {
     case refresh
     case certificates
     case entitlements
+    case teamSelection
     /// Signing in for someone else's iPhone, often with their Apple ID.
     case sideBySide
 
@@ -17,6 +18,7 @@ enum AppleSignInPurpose {
         case .refresh:      "Sideloaded apps"
         case .certificates: "Certificates"
         case .entitlements: "Entitlements"
+        case .teamSelection: "Signing team selection"
         case .sideBySide:   "Side by Side"
         }
     }

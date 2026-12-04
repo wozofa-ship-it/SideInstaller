@@ -206,7 +206,8 @@ typedef int32_t (*SITeamCb)(void *ctx, const char *teams_json,
 // owner's (Side by Side): nothing is read or kept. `team_id` is the team that
 // signs, as remembered for this Apple ID, or NULL/"" for none: when the account
 // isn't on it, its only team signs, or with more than one, `team_cb` is asked
-// which (a NULL `team_cb` takes Apple's first). Returns 0 on success
+// which (a NULL `team_cb` takes Apple's first). Pass a nonzero
+// `force_team_picker` to ask with one team or a remembered team. Returns 0 on success
 // (*out_session + *out_summary set, the summary naming the team as
 // "team: <name> (<team ID>)"), non-zero on error (*out_error set). Free strings
 // with si_string_free, the session with si_sign_session_free.
@@ -217,6 +218,7 @@ int32_t si_apple_signin(const char *apple_id,
                         const char *storage_dir,
                         int32_t remember_session,
                         const char *team_id,
+                        int32_t force_team_picker,
                         SITwoFactorCb twofa_cb,
                         SITeamCb team_cb,
                         void *ctx,
