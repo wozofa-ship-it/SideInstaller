@@ -1514,6 +1514,12 @@ let turkishStrings: [String: String] = [
     "Your sources":
         "Kaynaklarınız",
     "For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed.": "Hücresel bağlantıyla yüklemek için bu IPA’yı kurumsal sertifikayla imzalayın ve İmzalı bölümünden açın.",
+    "The installation manifest belongs to a different app.": "Yükleme bildirimi farklı bir uygulamaya ait.",
+    "Save this app from Cellular Install in SideInstaller first.": "Önce SideInstaller’ın Hücresel Yükleme ekranından bu uygulamayı kaydedin.",
+    "Update saved cellular shortcut": "Kayıtlı hücresel yüklemeyi güncelle",
+    "Save for one-tap cellular install": "Tek dokunuşla hücresel yükleme için kaydet",
+    "In Shortcuts, add One-Tap Cellular Install and choose this app.": "Kestirmeler’de tek dokunuşla hücresel yüklemeyi ekleyin ve bu uygulamayı seçin.",
+    "Remove saved cellular shortcut": "Kayıtlı hücresel yüklemeyi kaldır",
     "Copy manifest link for Shortcuts": "Kestirmeler için bildirim bağlantısını kopyala",
     "Couldn't download the installation manifest (HTTP %d).": "Yükleme bildirimi indirilemedi (HTTP %d).",
     "The link did not return a valid installation manifest with an HTTPS IPA.": "Bağlantı, HTTPS üzerinden bir IPA içeren geçerli bir yükleme bildirimi döndürmedi.",

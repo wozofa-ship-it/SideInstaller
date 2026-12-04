@@ -1563,6 +1563,12 @@ let koreanStrings: [String: String] = [
     "Your sources":
         "내 소스",
     "For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed.": "셀룰러로 설치하려면 기업용 인증서로 이 IPA에 서명한 다음 서명됨에서 여세요.",
+    "The installation manifest belongs to a different app.": "설치 매니페스트가 다른 앱에 속합니다.",
+    "Save this app from Cellular Install in SideInstaller first.": "먼저 SideInstaller의 셀룰러 설치에서 이 앱을 저장하세요.",
+    "Update saved cellular shortcut": "저장한 셀룰러 설치 업데이트",
+    "Save for one-tap cellular install": "원터치 셀룰러 설치용으로 저장",
+    "In Shortcuts, add One-Tap Cellular Install and choose this app.": "단축어에서 원터치 셀룰러 설치를 추가하고 이 앱을 선택하세요.",
+    "Remove saved cellular shortcut": "저장한 셀룰러 설치 제거",
     "Copy manifest link for Shortcuts": "단축어용 매니페스트 링크 복사",
     "Couldn't download the installation manifest (HTTP %d).": "설치 매니페스트를 다운로드할 수 없습니다(HTTP %d).",
     "The link did not return a valid installation manifest with an HTTPS IPA.": "링크가 HTTPS IPA가 포함된 유효한 설치 매니페스트를 반환하지 않았습니다.",

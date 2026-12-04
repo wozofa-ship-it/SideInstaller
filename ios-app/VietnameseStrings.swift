@@ -1594,6 +1594,12 @@ let vietnameseStrings: [String: String] = [
     "Your sources":
         "Nguồn của bạn",
     "For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed.": "Để cài bằng dữ liệu di động, hãy ký IPA bằng chứng chỉ doanh nghiệp rồi mở trong mục Đã ký.",
+    "The installation manifest belongs to a different app.": "Tệp kê khai cài đặt thuộc ứng dụng khác.",
+    "Save this app from Cellular Install in SideInstaller first.": "Trước tiên hãy lưu ứng dụng này trong mục Cài đặt qua dữ liệu di động của SideInstaller.",
+    "Update saved cellular shortcut": "Cập nhật mục cài qua mạng di động đã lưu",
+    "Save for one-tap cellular install": "Lưu để cài qua mạng di động bằng một chạm",
+    "In Shortcuts, add One-Tap Cellular Install and choose this app.": "Trong Phím tắt, thêm tác vụ cài qua mạng di động bằng một chạm và chọn ứng dụng này.",
+    "Remove saved cellular shortcut": "Xóa mục cài qua mạng di động đã lưu",
     "Copy manifest link for Shortcuts": "Sao chép liên kết tệp kê khai cho Phím tắt",
     "Couldn't download the installation manifest (HTTP %d).": "Không tải được tệp kê khai cài đặt (HTTP %d).",
     "The link did not return a valid installation manifest with an HTTPS IPA.": "Liên kết không trả về tệp kê khai cài đặt hợp lệ chứa IPA qua HTTPS.",

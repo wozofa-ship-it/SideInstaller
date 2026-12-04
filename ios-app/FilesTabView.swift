@@ -366,7 +366,12 @@ struct FilesTabView: View {
     @State private var otaManifestURL: URL?
     /// itms 链接已拉起：表单内改显示信任引导，不再显示上传步骤。
     @State private var otaLaunched = false
-    @State private var otaChecking = false
+    private enum CellularInstallAction: Equatable {
+        case install, save
+    }
+
+    @State private var otaAction: CellularInstallAction?
+    @State private var otaSaved = false
     @State private var otaError: String?
     @State private var otaLinkCopied = false
     /// 局域网地址点按复制后的短暂「已复制」提示。
@@ -1083,7 +1088,8 @@ struct FilesTabView: View {
     /// 再点“已上传，开始安装”拉起系统安装。生成失败时页内留错，不静默。
     private func startOTAInstall(record: SignedIPARecord) {
         otaLaunched = false
-        otaChecking = false
+        otaAction = nil
+        otaSaved = SavedCellularInstalls.all.contains { $0.id == record.bundleID }
         otaError = nil
         otaLinkCopied = false
         // C33：入口就留重试凭证——两条失败路只置错 + 关 sheet，重试按钮
@@ -1138,15 +1144,44 @@ struct FilesTabView: View {
                         }
                         Button {
                             otaError = nil
-                            otaChecking = true
+                            otaAction = .install
                         } label: {
-                            if otaChecking {
+                            if otaAction == .install {
                                 ProgressView(L("处理中…"))
                             } else {
                                 Label(L("Uploaded, Start Install"), systemImage: "arrow.down.app")
                             }
                         }
-                        .disabled(otaChecking)
+                        .disabled(otaAction != nil)
+                        Button {
+                            otaError = nil
+                            otaAction = .save
+                        } label: {
+                            if otaAction == .save {
+                                ProgressView(L("处理中…"))
+                            } else {
+                                Label(otaSaved ? L("Update saved cellular shortcut") : L("Save for one-tap cellular install"),
+                                      systemImage: otaSaved ? "arrow.clockwise" : "bookmark")
+                            }
+                        }
+                        .disabled(otaAction != nil)
+                        if otaSaved {
+                            Text(L("In Shortcuts, add One-Tap Cellular Install and choose this app."))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Button(role: .destructive) {
+                                do {
+                                    try SavedCellularInstalls.remove(id: record.bundleID)
+                                    otaSaved = false
+                                    otaError = nil
+                                } catch {
+                                    otaError = error.localizedDescription
+                                }
+                            } label: {
+                                Label(L("Remove saved cellular shortcut"), systemImage: "bookmark.slash")
+                            }
+                            .disabled(otaAction != nil)
+                        }
                         if let otaError {
                             Text(otaError)
                                 .font(.footnote)
@@ -1169,22 +1204,37 @@ struct FilesTabView: View {
                     Button(L("Cancel")) { otaRecord = nil }
                 }
             }
-            .task(id: otaChecking) {
-                guard otaChecking else { return }
-                do {
-                    guard let url = URL(string: OTAInstallServer.publicManifestR2URL(for: record.fileName)) else {
-                        throw ShortcutError(L("Enter a public HTTPS link to the enterprise installation manifest."))
-                    }
-                    try await OTAInstallServer.requestPublicInstall(manifestURL: url)
-                    guard !Task.isCancelled else { return }
-                    otaLaunched = true
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    otaError = (error as? ShortcutError)?.message ?? error.localizedDescription
-                }
-                otaChecking = false
+            .task(id: otaAction) {
+                guard let action = otaAction else { return }
+                await performCellularInstallAction(action, record: record)
             }
         }
+    }
+
+    @MainActor
+    private func performCellularInstallAction(_ action: CellularInstallAction, record: SignedIPARecord) async {
+        do {
+            guard let url = URL(string: OTAInstallServer.publicManifestR2URL(for: record.fileName)) else {
+                throw ShortcutError(L("Enter a public HTTPS link to the enterprise installation manifest."))
+            }
+            switch action {
+            case .install:
+                try await OTAInstallServer.requestPublicInstall(manifestURL: url, expectedBundleID: record.bundleID)
+                guard !Task.isCancelled else { return }
+                otaLaunched = true
+            case .save:
+                _ = try await OTAInstallServer.verifyPublicManifest(manifestURL: url, expectedBundleID: record.bundleID)
+                try Task.checkCancellation()
+                try SavedCellularInstalls.save(SavedCellularInstall(
+                    id: record.bundleID, name: record.appName, manifestURL: url
+                ))
+                otaSaved = true
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            otaError = (error as? ShortcutError)?.message ?? error.localizedDescription
+        }
+        otaAction = nil
     }
 
     /// 分享 manifest + 已签名 IPA（shareFile 同款 present 写法，双文件版）。

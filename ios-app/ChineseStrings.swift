@@ -180,6 +180,12 @@ let chineseStrings: [String: String] = [
     "SideInstaller %@ is available — you're on %@.":
         "SideInstaller %@ 已发布 —— 你当前使用的是 %@。",
     "For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed.": "如需蜂窝安装，请先用企业证书签名，再到「已签名」打开这个 IPA。",
+    "The installation manifest belongs to a different app.": "安装清单对应的是另一个应用。",
+    "Save this app from Cellular Install in SideInstaller first.": "请先在 SideInstaller 的「蜂窝安装」里保存这个应用。",
+    "Update saved cellular shortcut": "更新已保存的蜂窝安装项目",
+    "Save for one-tap cellular install": "保存到一键蜂窝安装",
+    "In Shortcuts, add One-Tap Cellular Install and choose this app.": "在「快捷指令」添加「一键蜂窝安装」，然后选这个应用。",
+    "Remove saved cellular shortcut": "移除已保存的蜂窝安装项目",
     "Copy manifest link for Shortcuts": "复制清单链接到快捷指令",
     "Couldn't download the installation manifest (HTTP %d).": "无法下载安装清单（HTTP %d）。",
     "The link did not return a valid installation manifest with an HTTPS IPA.": "该链接未返回包含 HTTPS IPA 的有效安装清单。",

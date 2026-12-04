@@ -200,15 +200,17 @@ final class OTAInstallServer: ObservableObject {
         return URL(string: "itms-services://?action=download-manifest&url=\(encoded)")
     }
 
-    nonisolated static func isPublicInstallManifest(_ data: Data) -> Bool {
+    nonisolated static func isPublicInstallManifest(_ data: Data, expectedBundleID: String? = nil) -> Bool {
         guard let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
               let manifest = plist as? [String: Any],
               let items = manifest["items"] as? [[String: Any]], !items.isEmpty else { return false }
+        if expectedBundleID != nil, items.count != 1 { return false }
 
         return items.allSatisfy { item in
             guard let metadata = item["metadata"] as? [String: Any],
                   metadata["kind"] as? String == "software",
                   let bundleID = metadata["bundle-identifier"] as? String, !bundleID.isEmpty,
+                  expectedBundleID == nil || expectedBundleID == bundleID,
                   let assets = item["assets"] as? [[String: Any]] else { return false }
             let packages = assets.filter { $0["kind"] as? String == "software-package" }
             return !packages.isEmpty && packages.allSatisfy { package in
@@ -220,7 +222,7 @@ final class OTAInstallServer: ObservableObject {
 
     /// Fetch only the small plist. iOS downloads and verifies the signed IPA.
     @MainActor
-    static func requestPublicInstall(manifestURL: URL) async throws {
+    static func verifyPublicManifest(manifestURL: URL, expectedBundleID: String? = nil) async throws -> URL {
         guard let link = publicInstallURL(manifestURL: manifestURL) else {
             throw ShortcutError(L("Enter a public HTTPS link to the enterprise installation manifest."))
         }
@@ -251,7 +253,15 @@ final class OTAInstallServer: ObservableObject {
             manifest.append(byte)
         }
         guard isPublicInstallManifest(manifest) else { throw ShortcutError(invalidManifest) }
+        if let expectedBundleID, !isPublicInstallManifest(manifest, expectedBundleID: expectedBundleID) {
+            throw ShortcutError(L("The installation manifest belongs to a different app."))
+        }
+        return link
+    }
 
+    @MainActor
+    static func requestPublicInstall(manifestURL: URL, expectedBundleID: String? = nil) async throws {
+        let link = try await verifyPublicManifest(manifestURL: manifestURL, expectedBundleID: expectedBundleID)
         try Task.checkCancellation()
         let opened = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             UIApplication.shared.open(link, options: [:]) { continuation.resume(returning: $0) }

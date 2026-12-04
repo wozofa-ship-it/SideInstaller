@@ -171,6 +171,8 @@ struct EnterpriseInstallLinkTests {
             ipaFileName: "My App.ipa", appName: "My App", bundleID: "org.example.app", version: "1.0"
         ))
         #expect(OTAInstallServer.isPublicInstallManifest(manifest))
+        #expect(OTAInstallServer.isPublicInstallManifest(manifest, expectedBundleID: "org.example.app"))
+        #expect(!OTAInstallServer.isPublicInstallManifest(manifest, expectedBundleID: "org.example.other"))
         #expect(!OTAInstallServer.isPublicInstallManifest(Data("<html>Not found</html>".utf8)))
     }
 

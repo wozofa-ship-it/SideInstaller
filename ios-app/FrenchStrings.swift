@@ -1602,6 +1602,12 @@ let frenchStrings: [String: String] = [
     "Your sources":
         "Vos sources",
     "For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed.": "Pour installer via les données mobiles, signez cet IPA avec un certificat d’entreprise, puis ouvrez-le dans Signés.",
+    "The installation manifest belongs to a different app.": "Le manifeste d’installation correspond à une autre app.",
+    "Save this app from Cellular Install in SideInstaller first.": "Enregistrez d’abord cette app depuis Installation mobile dans SideInstaller.",
+    "Update saved cellular shortcut": "Actualiser l’installation mobile enregistrée",
+    "Save for one-tap cellular install": "Enregistrer pour l’installation mobile en un geste",
+    "In Shortcuts, add One-Tap Cellular Install and choose this app.": "Dans Raccourcis, ajoutez Installation mobile en un geste et choisissez cette app.",
+    "Remove saved cellular shortcut": "Retirer l’installation mobile enregistrée",
     "Copy manifest link for Shortcuts": "Copier le lien du manifeste pour Raccourcis",
     "Couldn't download the installation manifest (HTTP %d).": "Impossible de télécharger le manifeste d’installation (HTTP %d).",
     "The link did not return a valid installation manifest with an HTTPS IPA.": "Le lien n’a pas renvoyé de manifeste d’installation valide contenant un IPA en HTTPS.",

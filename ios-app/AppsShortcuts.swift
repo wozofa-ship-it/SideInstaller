@@ -373,6 +373,95 @@ struct InstallEnterpriseManifestIntent: AppIntent {
     }
 }
 
+struct SavedCellularInstall: Codable, Identifiable {
+    let id: String
+    let name: String
+    let manifestURL: URL
+}
+
+@MainActor
+enum SavedCellularInstalls {
+    private static let key = "SIDCellularInstallTargets"
+
+    static var all: [SavedCellularInstall] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let items = try? JSONDecoder().decode([SavedCellularInstall].self, from: data) else { return [] }
+        return items
+    }
+
+    static func save(_ item: SavedCellularInstall) throws {
+        var items = all.filter { $0.id != item.id }
+        items.append(item)
+        UserDefaults.standard.set(try JSONEncoder().encode(items), forKey: key)
+    }
+
+    static func remove(id: String) throws {
+        UserDefaults.standard.set(try JSONEncoder().encode(all.filter { $0.id != id }), forKey: key)
+    }
+}
+
+struct CellularInstallEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "已保存的蜂窝安装项目"
+    static let defaultQuery = CellularInstallQuery()
+
+    let id: String
+    let name: String
+
+    init(_ install: SavedCellularInstall) {
+        id = install.id
+        name = install.name
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", subtitle: "\(id)")
+    }
+}
+
+struct CellularInstallQuery: EntityQuery {
+    @MainActor
+    func entities(for identifiers: [String]) async throws -> [CellularInstallEntity] {
+        let installs = SavedCellularInstalls.all
+        return identifiers.compactMap { id in
+            installs.first { $0.id == id }.map(CellularInstallEntity.init)
+        }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [CellularInstallEntity] {
+        SavedCellularInstalls.all
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .map(CellularInstallEntity.init)
+    }
+}
+
+struct InstallSavedCellularAppIntent: AppIntent {
+    static let title: LocalizedStringResource = "一键蜂窝安装"
+    static let description = IntentDescription(
+        "从 SideInstaller 里已保存的企业应用中选一个，然后打开 iOS 安装确认。",
+        categoryName: "Install",
+        searchKeywords: ["cellular", "enterprise", "OTA", "蜂窝安装", "一键安装"])
+    static let openAppWhenRun = true
+
+    @Parameter(title: "应用", requestValueDialog: "要发起哪个应用的蜂窝安装？")
+    var app: CellularInstallEntity
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("蜂窝安装 \(\.$app)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let message = try await Shortcuts.run("Install saved cellular app") {
+            guard let entry = SavedCellularInstalls.all.first(where: { $0.id == app.id }) else {
+                throw ShortcutError(L("Save this app from Cellular Install in SideInstaller first."))
+            }
+            try await OTAInstallServer.requestPublicInstall(manifestURL: entry.manifestURL, expectedBundleID: entry.id)
+            return L("Installation requested. Confirm it when iOS asks.")
+        }
+        return .result(dialog: Shortcuts.dialog(message))
+    }
+}
+
 extension Shortcuts {
     /// Stops an action that would clash with an install already running.
     static func requireNoInstall() throws {

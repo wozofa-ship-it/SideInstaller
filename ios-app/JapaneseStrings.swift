@@ -1562,6 +1562,12 @@ let japaneseStrings: [String: String] = [
     "Your sources":
         "追加したソース",
     "For cellular installation, sign this IPA with an enterprise certificate, then open it under Signed.": "モバイル通信でインストールするには、企業向け証明書でこの IPA に署名し、「署名済み」から開いてください。",
+    "The installation manifest belongs to a different app.": "インストールマニフェストは別のアプリのものです。",
+    "Save this app from Cellular Install in SideInstaller first.": "先に SideInstaller のモバイルインストールでこのアプリを保存してください。",
+    "Update saved cellular shortcut": "保存済みのモバイルインストールを更新",
+    "Save for one-tap cellular install": "ワンタップのモバイルインストールに保存",
+    "In Shortcuts, add One-Tap Cellular Install and choose this app.": "ショートカットでワンタップのモバイルインストールを追加し、このアプリを選択してください。",
+    "Remove saved cellular shortcut": "保存済みのモバイルインストールを削除",
     "Copy manifest link for Shortcuts": "ショートカット用にマニフェストリンクをコピー",
     "Couldn't download the installation manifest (HTTP %d).": "インストールマニフェストをダウンロードできませんでした（HTTP %d）。",
     "The link did not return a valid installation manifest with an HTTPS IPA.": "リンクから HTTPS の IPA を含む有効なインストールマニフェストを取得できませんでした。",
