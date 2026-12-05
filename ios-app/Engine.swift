@@ -3475,6 +3475,7 @@ final class Engine {
         // the pairing file after the install instead.
         let pairingPath = pairingFilePath ?? PairingController.pairingFilePath()
         let source = downloadedSource ?? installSource
+        let expectedTeam = AccountStore.shared.team(for: normalizedAppleID)?.teamId ?? signingTeamID
         setStep(.sign, .active)
         do {
             let path = try await onSignQueue {
@@ -3483,6 +3484,9 @@ final class Engine {
                                      forMadeira: source == .madeira || Self.isMadeira(ipaPath: ipa))
             }
             signedAppPath = path
+            if let expectedTeam, let actualTeam = readSignedProfile()?.teamIdentifier, expectedTeam != actualTeam {
+                throw EngineError.message(L("The signed profile uses team %@, but %@ was selected. Choose the signing team again.", actualTeam, expectedTeam))
+            }
             // Read the app's name from the signed bundle (imported IPAs have none before this).
             signedDisplayName = signedAppName()
             setStep(.sign, .done)
@@ -4630,23 +4634,43 @@ final class Engine {
 
     // MARK: Success
 
+    private func readSignedProfile() -> ProvisioningProfile? {
+        guard let path = signedAppPath,
+              let data = try? Data(contentsOf: URL(fileURLWithPath: path)
+                    .appendingPathComponent("embedded.mobileprovision")) else { return nil }
+        return ProvisioningProfile(data: data)
+    }
+
     @MainActor
     private func finishSuccess() {
         finished = true
         // F5 (0.9.143): one line in the install history — successes only;
         // a failed run never reaches here, so it leaves no entry.
+        let profile = readSignedProfile()
         InstallHistoryStore.record(appName: installedAppName,
                                    version: signedAppVersion() ?? downloadedVersion,
                                    identity: historyIdentityOverride ?? normalizedAppleID,
-                                   bundleID: signedAppBundleID())
+                                   bundleID: signedAppBundleID(), teamID: profile?.teamIdentifier,
+                                   profileExpiration: profile?.expirationDate)
         let source = installedBuild
+        var installedGuide: Guide
         if signedAppIsMadeira(source) {
-            setGuide(Guides.trustMadeira(holding: madeiraHandoff))
+            installedGuide = Guides.trustMadeira(holding: madeiraHandoff)
         } else if source == .altStore {
-            setGuide(Guides.trustAltStore(holdingPairing: altStoreHoldsPairing))
+            installedGuide = Guides.trustAltStore(holdingPairing: altStoreHoldsPairing)
         } else {
-            setGuide(Guides.trust(appName: installedAppName))
+            installedGuide = Guides.trust(appName: installedAppName)
         }
+        if let profile {
+            if let teamID = profile.teamIdentifier {
+                installedGuide.steps.append(L("Signing team ID: %@", teamID))
+            }
+            if profile.expirationDate != nil {
+                installedGuide.steps.append(ExpiryUrgency.text(for: profile))
+            }
+            log("Installed profile team: \(profile.teamIdentifier ?? "unknown"); expiry: \(profile.expirationDate?.ISO8601Format() ?? "unknown").")
+        }
+        setGuide(installedGuide)
         log("✅ Done — \(installedSourceName) is installed. One trust step left (see the card).")
         // F-1 (0.9.159): with the Settings switch on, the source IPA goes
         // away now that the install is done — renewal sources never do.
@@ -6142,7 +6166,7 @@ final class Engine {
             try self.connection.installSignedApp(bundlePath: signed)
         }
         installProgress = 1
-        log("\(name) refreshed — its seven days start again now.")
+        log("\(name) refreshed.")
     }
 
     /// 0.9.202: profile-only renewal (Seal's ProfileOnlyRenewalPolicy):
@@ -6175,7 +6199,7 @@ final class Engine {
             guard self.connection.isConnected else { throw EngineError.message(L("Device link dropped — reconnect.")) }
             try self.connection.installProfile(profilePath: profilePath, bundleID: bundleID)
         }
-        log("\(name) profile renewed — its seven days start again now.")
+        log("\(name) profile renewed.")
         return expiry
     }
 
@@ -7201,7 +7225,7 @@ enum Guides {
             : L("In its setup, under “Set up JIT”, pick how this iPhone gets JIT."))
         guide.steps.append(handoff.signIn
             ? L("Madeira renews its own signing from now on, when it's open and LocalDevVPN is connected. SideInstaller gave it a sign-in for that: a token for Apple's developer service, not your password. Madeira can forget it under Settings › Signing.")
-            : L("Its signing lasts 7 days. Before they run out, refresh it here under Tools › Sideloaded apps."))
+            : L("Check when its signing expires under Apps, and refresh it there before expiry."))
         return guide
     }
 

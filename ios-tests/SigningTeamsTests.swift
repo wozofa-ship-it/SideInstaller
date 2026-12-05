@@ -59,3 +59,36 @@ struct DeveloperTeamTests {
         #expect(Engine.teamID(inSummary: "team: <unnamed> (FGHIJ67890)") == "FGHIJ67890")
     }
 }
+
+@Suite("Installed signature identity")
+struct InstalledSignatureIdentityTests {
+    private func profile(identifier: String, teamID: String, days: Int) throws -> ProvisioningProfile {
+        let plist: [String: Any] = [
+            "TeamIdentifier": [teamID],
+            "ExpirationDate": Date(timeIntervalSince1970: 2_000_000_000 + Double(days) * 86_400),
+            "Entitlements": ["application-identifier": identifier]
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        return try #require(ProvisioningProfile(data: data))
+    }
+
+    @Test("The signing team is read from the profile even when its legacy App ID prefix differs")
+    func explicitTeam() throws {
+        let signed = try profile(identifier: "OLDPREFIX1.com.example.app", teamID: "PAIDTEAM01", days: 365)
+        #expect(signed.teamIdentifier == "PAIDTEAM01")
+    }
+
+    @Test("A different team's longer-lived profile cannot supply the installed app's expiry")
+    func exactTeamTakesPriority() throws {
+        let installed = try #require(SideloadedApp(plist: [
+            "ProfileValidated": true, "CFBundleIdentifier": "com.example.app",
+            "Entitlements": ["application-identifier": "FREETEAM01.com.example.app"]
+        ]))
+        let free = try profile(identifier: "FREETEAM01.com.example.app", teamID: "FREETEAM01", days: 7)
+        let paid = try profile(identifier: "PAIDTEAM01.com.example.app", teamID: "PAIDTEAM01", days: 365)
+        let exact = ProfileMatcher.match(apps: [installed], profiles: [free, paid])
+        #expect(exact.entries.first?.profiles == [free])
+        let missing = ProfileMatcher.match(apps: [installed], profiles: [paid])
+        #expect(missing.entries.first?.profiles.isEmpty == true)
+    }
+}

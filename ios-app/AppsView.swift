@@ -18,6 +18,7 @@ struct ProvisioningProfile: Identifiable, Equatable {
     /// App ID as the developer portal knows it, and may end in `*`.
     let applicationIdentifier: String
     let teamName: String
+    private let listedTeamIdentifier: String?
     let uuid: String
     let creationDate: Date?
     let expirationDate: Date?
@@ -42,6 +43,8 @@ struct ProvisioningProfile: Identifiable, Equatable {
 
     /// The team prefix on its own, or nil when the identifier has no prefix.
     var teamIdentifier: String? {
+        if let id = entitlements["com.apple.developer.team-identifier"] as? String, !id.isEmpty { return id }
+        if let listedTeamIdentifier, !listedTeamIdentifier.isEmpty { return listedTeamIdentifier }
         guard let dot = applicationIdentifier.firstIndex(of: ".") else { return nil }
         return String(applicationIdentifier[..<dot])
     }
@@ -90,6 +93,7 @@ struct ProvisioningProfile: Identifiable, Equatable {
         self.appIDName = dict["AppIDName"] as? String ?? ""
         self.applicationIdentifier = entitlements["application-identifier"] as? String ?? ""
         self.teamName = dict["TeamName"] as? String ?? ""
+        self.listedTeamIdentifier = (dict["TeamIdentifier"] as? [String])?.first
         self.uuid = dict["UUID"] as? String ?? UUID().uuidString
         self.creationDate = dict["CreationDate"] as? Date
         self.expirationDate = dict["ExpirationDate"] as? Date
@@ -311,9 +315,11 @@ enum ProfileMatcher {
                                          byAppID: [String: [ProvisioningProfile]],
                                          byBundleID: [String: [ProvisioningProfile]],
                                          wildcards: [ProvisioningProfile]) -> [ProvisioningProfile] {
-        let target = app.applicationIdentifier ?? app.bundleID
-        let specific = (byAppID[target] ?? []) + (byBundleID[app.bundleID] ?? [])
-        if !specific.isEmpty { return deduplicated(specific) }
+        if let target = app.applicationIdentifier, !target.isEmpty {
+            if let exact = byAppID[target] { return deduplicated(exact) }
+            return deduplicated(wildcards.filter { matches(pattern: $0.applicationIdentifier, target) })
+        }
+        if let specific = byBundleID[app.bundleID] { return deduplicated(specific) }
         return deduplicated(wildcards.filter { covers(pattern: $0.applicationIdentifier, app) })
     }
 
@@ -1029,7 +1035,7 @@ final class SideloadedAppsManager: ObservableObject {
                 // 逐项 remove 盖不住，只有整批 subtract 能清掉。
                 engine.renewingSourcePaths.subtract(jobs.map { $0.ipa.path })
                 refreshSummary = jobs.count == 1
-                    ? (refreshed == 1 ? L("Refreshed. Its seven days start again now.")
+                    ? (refreshed == 1 ? L("Signing renewed.")
                                       : L("Nothing was refreshed."))
                     : L("Refreshed %d of %d apps.", refreshed, jobs.count)
                 engine.log("Refresh all finished: \(refreshed)/\(jobs.count) refreshed.")
@@ -1559,9 +1565,9 @@ struct AppsView: View {
             Button(L("Cancel"), role: .cancel) { }
         } message: {
             Text(manager.refreshable.count == 1
-                 ? L("%@ will be signed again with the Apple ID that signed it and installed over the copy on this device. It keeps its data, and its seven days start over.",
+                 ? L("%@ will be signed again with the Apple ID that signed it and installed over the copy on this device. It keeps its data.",
                      manager.refreshable.first?.name ?? "")
-                 : L("%d apps will be signed again, each with the Apple ID that signed it, and installed over the copies on this device. They keep their data, and their seven days start over.",
+                 : L("%d apps will be signed again, each with the Apple ID that signed it, and installed over the copies on this device. They keep their data.",
                      manager.refreshable.count))
             if manager.refreshableTeamCount > 1 {
                 Text(L("These apps were signed under %d Apple IDs, so each group is signed with its own Apple ID.",

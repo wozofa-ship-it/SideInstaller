@@ -34,6 +34,8 @@ struct InstallHistoryEntry: Codable, Identifiable {
     var success: Bool = true
     /// The user-facing reason the run stopped, for failed entries only.
     var failureReason: String? = nil
+    var teamID: String? = nil
+    var profileExpiration: Date? = nil
 
     /// "SideStore 0.6.2", or just the name when no version is known.
     var title: String {
@@ -80,13 +82,15 @@ enum InstallHistoryStore {
     }
 
     /// Record one successful install.
-    static func record(appName: String, version: String?, identity: String, bundleID: String? = nil) {
+    static func record(appName: String, version: String?, identity: String, bundleID: String? = nil,
+                       teamID: String? = nil, profileExpiration: Date? = nil) {
         logLock.lock()
         defer { logLock.unlock() }
         var entries = load()
         entries.insert(InstallHistoryEntry(id: UUID(), date: Date(),
                                            appName: appName, version: version,
-                                           identity: identity, bundleID: bundleID), at: 0)
+                                           identity: identity, bundleID: bundleID,
+                                           teamID: teamID, profileExpiration: profileExpiration), at: 0)
         if entries.count > maxEntries { entries = Array(entries.prefix(maxEntries)) }
         save(entries)
     }

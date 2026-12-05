@@ -10,7 +10,7 @@ extension Notification.Name {
 /// Runs in background; posts notification that the app handles.
 struct RefreshAllAppsIntent: AppIntent {
     static var title: LocalizedStringResource = "全部续签"
-    static var description = IntentDescription("重新签名所有侧载应用，延长7天有效期")
+    static var description = IntentDescription("重新签名所有支持续签的侧载应用")
     
     static var openAppWhenRun: Bool = false
     

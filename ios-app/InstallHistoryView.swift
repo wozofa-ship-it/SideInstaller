@@ -43,6 +43,12 @@ private struct HistoryExportFile: Transferable {
             if let bundleID = entry.bundleID, !bundleID.isEmpty {
                 line += " — \(bundleID)"
             }
+            if let teamID = entry.teamID {
+                line += " — " + L("Signing team ID: %@", teamID)
+            }
+            if let expiration = entry.profileExpiration {
+                line += " — " + L("Profile expiry: %@", expiration.formatted(style))
+            }
             lines.append(line)
         }
         return lines.joined(separator: "\n")
@@ -197,6 +203,17 @@ struct InstallHistoryView: View {
                                 .font(.footnote)
                                 .foregroundStyle(Theme.muted)
                                 .lineLimit(1)
+                            if let teamID = entry.teamID {
+                                Text(L("Signing team ID: %@", teamID))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let expiration = entry.profileExpiration {
+                                Text(L("Profile expiry: %@", expiration.formatted(
+                                    Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Localizer.locale))))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                             // F-1 (0.9.168)：有 Bundle ID 就显示一行——
                             // 两个同名分身的行只有这里能分清，搜到的是哪
                             // 个也一眼可见；老条目没存就不显示。

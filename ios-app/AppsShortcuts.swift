@@ -129,7 +129,7 @@ struct GetSideloadedAppsIntent: AppIntent, ForegroundContinuableIntent {
 struct RefreshAllAppsReportIntent: AppIntent, ForegroundContinuableIntent {
     static let title: LocalizedStringResource = "Refresh All Apps"
     static let description = IntentDescription(
-        "Signs every sideloaded app SideInstaller has the IPA of again with your Apple ID and installs it over itself, so its seven days start over, as Refresh all does. The apps keep their data. Runs over LocalDevVPN.",
+        "Signs every sideloaded app SideInstaller has the IPA of again with your Apple ID and installs it over itself, as Refresh all does. The apps keep their data. Runs over LocalDevVPN.",
         categoryName: "Sideloaded Apps",
         searchKeywords: ["refresh", "resign", "renew", "expire", "seven days"])
 
@@ -149,7 +149,7 @@ struct RefreshAllAppsReportIntent: AppIntent, ForegroundContinuableIntent {
 struct RefreshAppIntent: AppIntent, ForegroundContinuableIntent {
     static let title: LocalizedStringResource = "Refresh App"
     static let description = IntentDescription(
-        "Signs one sideloaded app again with your Apple ID and installs it over itself, so its seven days start over. SideInstaller needs the app's IPA for that. Runs over LocalDevVPN.",
+        "Signs one sideloaded app again with your Apple ID and installs it over itself. SideInstaller needs the app's IPA for that. Runs over LocalDevVPN.",
         categoryName: "Sideloaded Apps",
         searchKeywords: ["refresh", "resign", "renew", "expire"])
 
@@ -181,7 +181,7 @@ extension Shortcuts {
         let jobs = outcome.jobs
         let refreshed = outcome.refreshed
         let headline = jobs.count == 1
-            ? (refreshed == 1 ? L("Refreshed. Its seven days start again now.")
+            ? (refreshed == 1 ? L("Signing renewed.")
                               : L("Nothing was refreshed."))
             : L("Refreshed %d of %d apps.", refreshed, jobs.count)
         let failures = jobs.compactMap { job -> String? in
