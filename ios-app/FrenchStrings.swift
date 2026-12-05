@@ -1625,6 +1625,8 @@ let frenchStrings: [String: String] = [
     "Enter a public HTTPS link to the enterprise installation manifest.": "Saisissez un lien HTTPS public vers le manifeste d’installation d’entreprise.",
     "Couldn't open iOS installation. Check the manifest link and try again.": "Impossible d’ouvrir l’installation iOS. Vérifiez le lien du manifeste et réessayez.",
     "Installation requested. Confirm it when iOS asks.": "Installation demandée. Confirmez lorsque iOS vous y invite.",
+    "The update package could not be verified. Check for updates again.": "Impossible de vérifier la mise à jour. Recherchez de nouveau les mises à jour.",
+    "The signed update cannot replace this copy. Choose the original signing team, then try again.": "La mise à jour signée ne peut pas remplacer cette copie. Choisissez l’équipe de signature d’origine et réessayez.",
     "Download preview IPA": "Télécharger l’IPA de test",
     "Check for updates":
         "Rechercher des mises à jour",

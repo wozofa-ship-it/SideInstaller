@@ -1617,6 +1617,8 @@ let vietnameseStrings: [String: String] = [
     "Enter a public HTTPS link to the enterprise installation manifest.": "Nhập liên kết HTTPS công khai đến tệp kê khai cài đặt doanh nghiệp.",
     "Couldn't open iOS installation. Check the manifest link and try again.": "Không thể mở trình cài đặt iOS. Hãy kiểm tra liên kết tệp kê khai rồi thử lại.",
     "Installation requested. Confirm it when iOS asks.": "Đã yêu cầu cài đặt. Hãy xác nhận khi iOS hỏi.",
+    "The update package could not be verified. Check for updates again.": "Không thể xác minh gói cập nhật. Hãy kiểm tra bản cập nhật lại.",
+    "The signed update cannot replace this copy. Choose the original signing team, then try again.": "Bản cập nhật đã ký không thể thay thế bản hiện tại. Hãy chọn nhóm ký ban đầu rồi thử lại.",
     "Download preview IPA": "Tải IPA bản thử nghiệm",
     "Check for updates":
         "Kiểm tra cập nhật",

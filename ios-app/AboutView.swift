@@ -125,7 +125,7 @@ struct AboutView: View {
         // progress itself still shows under "Check for updates".
         if updateChecker.isSelfUpdating { return L("Installing — tap to cancel") }
         if let progress = updateChecker.selfUpdateProgressText { return progress }
-        if updateChecker.selfUpdateAvailable, let latest = updateChecker.latestVersion {
+        if updateChecker.selfUpdateAvailable, let latest = updateChecker.latestUpdateLabel {
             // F-3 (0.9.179): "Update to 0.9.179 · 28 MB" — the verified
             // release IPA's size, when the gate recorded it.
             if let size = updateChecker.latestAssetSize {
@@ -181,7 +181,7 @@ struct AboutView: View {
     }
 
     private var isPreviewBuild: Bool {
-        Bundle.main.object(forInfoDictionaryKey: "SideInstallerBuildChannel") as? String == "preview"
+        updateChecker.isPreviewBuild
     }
 
     // MARK: Check for updates
@@ -196,6 +196,12 @@ struct AboutView: View {
                      title: L("Check for updates"),
                      detail: updateCheckDetail,
                      action: { runUpdateCheck() })
+            if updateChecker.selfUpdateAvailable || updateChecker.isSelfUpdating {
+                AboutRow(systemImage: "arrow.down.app",
+                         title: updateChecker.isSelfUpdating ? L("Installing — tap to cancel") : L("Update now"),
+                         detail: updateChecker.isSelfUpdating ? nil : updateChecker.latestUpdateLabel,
+                         action: { versionRowTapped() })
+            }
             // F-1 (0.9.177): the verified newer release's notes —
             // the same section as the Install banner; only when an
             // install is actually offered.
@@ -251,9 +257,6 @@ struct AboutView: View {
         // line now, not a blank row: the last check ran within the day
         // and found nothing newer to offer.
         case .skipped, .upToDate:
-            if isPreviewBuild {
-                return L("Preview build. This check covers stable releases only.")
-            }
             return L("You're up to date.")
         case .newer(let latest):
             return L("SideInstaller %@ is available — you're on %@.",

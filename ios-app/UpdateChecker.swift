@@ -23,8 +23,45 @@ final class UpdateChecker: ObservableObject {
     static let releaseDownloadURL =
         "https://github.com/wozofa-ship-it/SideInstaller/releases/latest/download/SideInstaller.ipa"
     /// The rolling unsigned build for the preview channel.
-    static let previewDownloadURL =
+    nonisolated static let previewDownloadURL =
         "https://github.com/wozofa-ship-it/SideInstaller/releases/download/ui-preview/SideInstaller-unsigned.ipa"
+    private static let previewReleaseAPIURL =
+        "https://api.github.com/repos/wozofa-ship-it/SideInstaller/releases/tags/ui-preview"
+
+    struct PreviewUpdate: Equatable, Sendable {
+        let version: String
+        let build: Int
+        let size: Int
+        let digest: String
+
+        nonisolated static func read(_ data: Data) -> PreviewUpdate? {
+            guard let release = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  release["tag_name"] as? String == "ui-preview",
+                  release["prerelease"] as? Bool == true,
+                  release["draft"] as? Bool == false,
+                  let body = release["body"] as? String,
+                  let header = body.split(whereSeparator: \.isNewline).first,
+                  let title = header.wholeMatch(of: #/Unsigned SideInstaller ([0-9]+\.[0-9]+\.[0-9]+) \(([1-9][0-9]*)\)\. Sign the IPA before installing\./#),
+                  let build = Int(title.2),
+                  body.split(whereSeparator: \.isNewline).contains(where: { $0 == "<!-- sideinstaller-preview-build: \(build) -->" }),
+                  let assets = release["assets"] as? [[String: Any]],
+                  let asset = assets.first(where: {
+                      $0["name"] as? String == "SideInstaller-unsigned.ipa"
+                          && $0["browser_download_url"] as? String == UpdateChecker.previewDownloadURL
+                          && $0["state"] as? String == "uploaded"
+                  }),
+                  let size = asset["size"] as? Int, size > 0,
+                  let rawDigest = asset["digest"] as? String,
+                  let digest = rawDigest.wholeMatch(of: #/sha256:([0-9a-f]{64})/#) else { return nil }
+            return PreviewUpdate(version: String(title.1), build: build, size: size, digest: String(digest.1))
+        }
+
+        nonisolated func isNewer(than version: String, build: Int) -> Bool {
+            if UpdateChecker.isNewer(self.version, than: version) { return true }
+            return self.version == version && self.build > build
+        }
+    }
+
     /// The API that names the latest release and its assets.
     static let latestReleaseAPIURL =
         "https://api.github.com/repos/wozofa-ship-it/SideInstaller/releases/latest"
@@ -33,6 +70,15 @@ final class UpdateChecker: ObservableObject {
 
     /// The newest version GitHub advertises, once fetched.
     @Published private(set) var latestVersion: String?
+    @Published private(set) var previewUpdate: PreviewUpdate?
+
+    var latestUpdateLabel: String? {
+        if let previewUpdate { return "\(previewUpdate.version) (\(previewUpdate.build))" }
+        return latestVersion
+    }
+
+    let isPreviewBuild = Bundle.main.object(forInfoDictionaryKey: "SideInstallerBuildChannel") as? String == "preview"
+    private let currentBuild = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
     /// True once a newer version is found, until the banner is dismissed.
     @Published private(set) var showBanner = false
     /// True only when the latest release's tag names the same version as
@@ -116,6 +162,7 @@ final class UpdateChecker: ObservableObject {
     /// reached means the update landed, anything else means it didn't.
     /// CZF prefix, `lastCheckKey` style.
     private static let selfUpdateTargetKey = "CZFSelfUpdateTargetVersion"
+    private static let selfUpdateTargetBuildKey = "CZFSelfUpdateTargetBuild"
 
     /// 0.9.197: the self-update the last launch verified as landed — the
     /// About row reports it until a fresh check supersedes it (a fresh
@@ -130,11 +177,14 @@ final class UpdateChecker: ObservableObject {
         // consumed here, whatever the outcome, so a missed update is
         // reported once, not nagged every launch.
         if let target = UserDefaults.standard.string(forKey: Self.selfUpdateTargetKey) {
-            UserDefaults.standard.removeObject(forKey: Self.selfUpdateTargetKey)
-            if !Self.isNewer(target, than: currentVersion) {
+            let targetBuild = UserDefaults.standard.object(forKey: Self.selfUpdateTargetBuildKey) as? Int
+            clearSelfUpdateTarget()
+            let reachedVersion = !Self.isNewer(target, than: currentVersion)
+            let reachedBuild = targetBuild.map { currentBuild >= $0 } ?? true
+            if reachedVersion && (Self.isNewer(currentVersion, than: target) || reachedBuild) {
                 // Current covers the target (equal, or newer still) —
                 // the update landed.
-                selfUpdateLandedVersion = target
+                selfUpdateLandedVersion = targetBuild.map { "\(target) (\($0))" } ?? target
                 cleanupSelfUpdateOldVersions()
             } else {
                 selfUpdateError = L("Self-update to %@ didn't finish — tap Check for updates to try again.", target)
@@ -249,9 +299,16 @@ final class UpdateChecker: ObservableObject {
         // One check a day: skip when the last successful check was recent.
         // A failed check stamps nothing, so the next launch tries again.
         let now = Date()
+        let checkKey = isPreviewBuild ? Self.lastCheckKey + ".preview" : Self.lastCheckKey
+        let interval: TimeInterval = isPreviewBuild ? 3600 : 24 * 3600
         if !force,
-           let last = UserDefaults.standard.object(forKey: Self.lastCheckKey) as? Date,
-           now.timeIntervalSince(last) < 24 * 3600 { return .skipped }
+           let last = UserDefaults.standard.object(forKey: checkKey) as? Date,
+           now.timeIntervalSince(last) < interval { return .skipped }
+        if isPreviewBuild {
+            let result = await checkPreview()
+            if result != .failed { UserDefaults.standard.set(now, forKey: checkKey) }
+            return result
+        }
         guard let url = URL(string: Self.versionFileURL) else { return .failed }
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -323,6 +380,26 @@ final class UpdateChecker: ObservableObject {
         guard verified else { return .pendingRelease(latest) }
         UserDefaults.standard.set(now, forKey: Self.lastCheckKey)
         return showBanner ? .newer(latest) : .upToDate
+    }
+
+    private func checkPreview() async -> CheckResult {
+        guard let url = URL(string: Self.previewReleaseAPIURL) else { return .failed }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("SideInstaller", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              !Task.isCancelled, (response as? HTTPURLResponse)?.statusCode == 200,
+              let build = PreviewUpdate.read(data) else { return .failed }
+
+        let newer = build.isNewer(than: currentVersion, build: currentBuild)
+        previewUpdate = newer ? build : nil
+        latestVersion = build.version
+        latestAssetSize = newer ? build.size : nil
+        releaseNotes = nil
+        gateFailure = nil
+        showBanner = newer
+        updateAssetVerified = newer
+        return newer ? .newer("\(build.version) (\(build.build))") : .upToDate
     }
 
     /// Checks the latest release against `latest`: it must be a formal
@@ -426,8 +503,9 @@ final class UpdateChecker: ObservableObject {
     /// dismissing that must not hide the update here. Never true after
     /// this launch's self-update already installed.
     var selfUpdateAvailable: Bool {
-        guard !selfUpdateFinished, let latest = latestVersion else { return false }
-        return Self.isNewer(latest, than: currentVersion) && updateAssetVerified
+        guard !selfUpdateFinished, updateAssetVerified, let latest = latestVersion else { return false }
+        if isPreviewBuild { return previewUpdate?.isNewer(than: currentVersion, build: currentBuild) == true }
+        return Self.isNewer(latest, than: currentVersion)
     }
 
     /// What the self-update is doing: the download percent, or "Installing"
@@ -447,7 +525,12 @@ final class UpdateChecker: ObservableObject {
         // 0.9.198: the user cancelled on purpose — the target marker
         // must go with the run, or the next launch reports "didn't
         // finish" for an update nobody wants any more.
+        clearSelfUpdateTarget()
+    }
+
+    private func clearSelfUpdateTarget() {
         UserDefaults.standard.removeObject(forKey: Self.selfUpdateTargetKey)
+        UserDefaults.standard.removeObject(forKey: Self.selfUpdateTargetBuildKey)
     }
 
     /// Downloads the verified release IPA into the custom slot and runs the
@@ -469,26 +552,24 @@ final class UpdateChecker: ObservableObject {
         selfUpdateError = nil
         selfUpdateFinished = false
         isSelfUpdating = true
-        // 0.9.197: write down the version this run is installing — installd
-        // kills the old process while replacing it, so this Task's `finished`
-        // branch usually never runs; the next launch verifies against this
-        // marker instead (see `init`).
-        if let latest = latestVersion {
-            UserDefaults.standard.set(latest, forKey: Self.selfUpdateTargetKey)
-        }
+        let version = latestVersion
+        let preview = previewUpdate
         selfUpdateTask = Task {
-            // F-1 (0.9.179): the download phase is shared with the
-            // enterprise branch (`downloadSelfUpdateIPA`).
             guard await downloadSelfUpdateIPA() != nil else {
                 isSelfUpdating = false
                 selfUpdateTask = nil
                 return
             }
+            // installd usually ends this process before Engine can report success.
+            if let version {
+                UserDefaults.standard.set(version, forKey: Self.selfUpdateTargetKey)
+                if let preview { UserDefaults.standard.set(preview.build, forKey: Self.selfUpdateTargetBuildKey) }
+            }
             // B-39-B2 同款 (0.9.148): the source is only switched once the
             // import really landed, so a refused import can't retarget a
             // pipeline that's already running.
             engine.installSource = .custom
-            engine.runOneClick()
+            engine.runOneClick(replacingBundleID: Bundle.main.bundleIdentifier)
             // Shortcuts.install 同款：等管线起跑再认成功；起不来时把原因
             // 留在检查行里，不静默、不开空的安装页。
             var waited = 0.0
@@ -530,6 +611,7 @@ final class UpdateChecker: ObservableObject {
                 }
                 if engine.finished {
                     selfUpdateFinished = true
+                    clearSelfUpdateTarget()
                     // 0.9.197: the update installed — keep only the newly
                     // installed copy of this app, drop the older library
                     // copies (Signed/ untouched; the three guards + the
@@ -538,15 +620,20 @@ final class UpdateChecker: ObservableObject {
                     // here; the launch verification in `init` runs the
                     // same cleanup when it confirms the update landed.
                     cleanupSelfUpdateOldVersions()
+                } else {
+                    clearSelfUpdateTarget()
+                    selfUpdateError = engine.lastError ?? L("Install stopped")
                 }
             } else if let guide = engine.guide {
                 // B-2 (0.9.163): 向导优先于 lastError——runOneClick 入口
                 // 已清掉上一跑的 lastError/guide，剩下的向导就是这次
                 // 起跑守卫拦住的真原因（没账号/没配对文件），不再先报
                 // lastError 里的上一跑旧错。
+                clearSelfUpdateTarget()
                 selfUpdateError = guide.title
-            } else if let error = engine.lastError {
-                selfUpdateError = error
+            } else {
+                clearSelfUpdateTarget()
+                selfUpdateError = engine.lastError ?? L("Install stopped")
             }
             isSelfUpdating = false
             selfUpdateTask = nil
@@ -560,9 +647,7 @@ final class UpdateChecker: ObservableObject {
     /// `isSelfUpdating` (the caller owns the run flag and its task).
     func downloadSelfUpdateIPA() async -> URL? {
         // Re-check the gate at tap time: still newer, still verified.
-        guard let latest = latestVersion,
-              updateAssetVerified,
-              Self.isNewer(latest, than: currentVersion) else { return nil }
+        guard selfUpdateAvailable else { return nil }
         let engine = Engine.shared
         // B-1 (0.9.173): an update-all batch owns the install slot —
         // the self-update's import would be refused mid-batch; say so
@@ -573,7 +658,19 @@ final class UpdateChecker: ObservableObject {
             selfUpdateError = L("全部更新进行中，等它跑完再更新。")
             return nil
         }
-        let ok = await engine.importCustomIPA(fromLink: Self.releaseDownloadURL)
+        let ok: Bool
+        if let preview = previewUpdate {
+            ok = await engine.importCustomIPA(fromLink: Self.previewDownloadURL) { url in
+                guard IPALibrary.sha256(of: url) == preview.digest,
+                      let info = IPALibrary.appInfo(at: url),
+                      info.bundleID == "com.frizzle.sideinstaller",
+                      info.version == preview.version, info.build == String(preview.build) else {
+                    throw EngineError.message(L("The update package could not be verified. Check for updates again."))
+                }
+            }
+        } else {
+            ok = await engine.importCustomIPA(fromLink: Self.releaseDownloadURL)
+        }
         if Task.isCancelled { return nil }
         guard ok else {
             selfUpdateError = engine.lastError

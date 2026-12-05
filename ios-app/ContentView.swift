@@ -476,7 +476,7 @@ struct ContentView: View {
                      updateChecker.latestVersion ?? "")
         }
         return L("SideInstaller %@ is available — you're on %@.",
-                 updateChecker.latestVersion ?? "", updateChecker.currentVersion)
+                 updateChecker.latestUpdateLabel ?? "", updateChecker.currentVersion)
     }
 
     /// F-3 (0.9.179): "Update now · 28 MB" — the verified release IPA's

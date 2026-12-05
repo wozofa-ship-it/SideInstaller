@@ -1619,6 +1619,8 @@ let italianStrings: [String: String] = [
     "Enter a public HTTPS link to the enterprise installation manifest.": "Inserisci un link HTTPS pubblico al manifesto di installazione aziendale.",
     "Couldn't open iOS installation. Check the manifest link and try again.": "Impossibile avviare l’installazione iOS. Verifica il link del manifesto e riprova.",
     "Installation requested. Confirm it when iOS asks.": "Installazione richiesta. Conferma quando iOS te lo chiede.",
+    "The update package could not be verified. Check for updates again.": "Impossibile verificare l’aggiornamento. Controlla di nuovo gli aggiornamenti.",
+    "The signed update cannot replace this copy. Choose the original signing team, then try again.": "L’aggiornamento firmato non può sostituire questa copia. Scegli il team di firma originale e riprova.",
     "Download preview IPA": "Scarica l’IPA di anteprima",
     "Check for updates":
         "Cerca aggiornamenti",

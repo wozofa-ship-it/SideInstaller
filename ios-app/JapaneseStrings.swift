@@ -1585,6 +1585,8 @@ let japaneseStrings: [String: String] = [
     "Enter a public HTTPS link to the enterprise installation manifest.": "企業向けインストールマニフェストの公開 HTTPS リンクを入力してください。",
     "Couldn't open iOS installation. Check the manifest link and try again.": "iOS のインストールを開けませんでした。マニフェストのリンクを確認して再試行してください。",
     "Installation requested. Confirm it when iOS asks.": "インストールをリクエストしました。iOS の確認画面で承認してください。",
+    "The update package could not be verified. Check for updates again.": "更新パッケージを検証できませんでした。もう一度アップデートを確認してください。",
+    "The signed update cannot replace this copy. Choose the original signing team, then try again.": "署名済みの更新でこのアプリを上書きできません。元の署名チームを選んでやり直してください。",
     "Download preview IPA": "プレビュー版IPAをダウンロード",
     "Check for updates":
         "アップデートを確認",

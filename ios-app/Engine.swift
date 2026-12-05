@@ -989,7 +989,7 @@ final class Engine {
     /// `afterProbe` is set on the second pass, once a full-tunnel VPN's probe
     /// has answered.
     @MainActor
-    func runOneClick(afterProbe: Bool = false) {
+    func runOneClick(afterProbe: Bool = false, replacingBundleID: String? = nil) {
         guard !isRunning else { return }
         // F-2 (0.9.160): the last run's precheck warning goes with it —
         // the early guards below return before resetRun runs, so a stale
@@ -1089,7 +1089,7 @@ final class Engine {
             if !afterProbe, awaitsFullTunnelProbe() {
                 Task { @MainActor in
                     await self.settleNetworkStatus()
-                    self.runOneClick(afterProbe: true)
+                    self.runOneClick(afterProbe: true, replacingBundleID: replacingBundleID)
                 }
                 return
             }
@@ -1195,6 +1195,12 @@ final class Engine {
                 // instead of failing at the install.
                 try await ensureLinkAliveBeforeSigning()
                 try await signInstallApp(ipa: signIPA)
+                if let replacingBundleID {
+                    let signingTeamMatches = InstalledSigner.teamID.map { $0 == readSignedProfile()?.teamIdentifier } ?? true
+                    guard signedAppBundleID() == replacingBundleID, signingTeamMatches else {
+                        throw EngineError.message(L("The signed update cannot replace this copy. Choose the original signing team, then try again."))
+                    }
+                }
                 // The certificate hand-off is built on the sign queue, which the
                 // install doesn't use, so it's ready once the install is done.
                 accountConfigTask = startAccountConfig()
@@ -2988,7 +2994,8 @@ final class Engine {
     /// Returns true only when this call really imported (C12); see the `from:`
     /// overload.
     @MainActor
-    func importCustomIPA(fromLink text: String) async -> Bool {
+    func importCustomIPA(fromLink text: String,
+                         validating validate: (@Sendable (URL) throws -> Void)? = nil) async -> Bool {
         // B3：同 from: ——安装进行中不换 custom 槽（链接下载那路同理）。
         guard !isRunning else {
             lastError = L("An install is already running. Wait for it to finish, then try again.")
@@ -3040,6 +3047,10 @@ final class Engine {
                 }
             // The download lives in its own staging directory; remove all of it.
             defer { try? FileManager.default.removeItem(at: downloaded.deletingLastPathComponent()) }
+            if let validate {
+                try await Task.detached(priority: .utility) { try validate(downloaded) }.value
+                try Task.checkCancellation()
+            }
             let dest = try await Self.copyImport(from: downloaded)
             showCustomImport(dest)
             // Clear the cached path so the next run uses the new file.

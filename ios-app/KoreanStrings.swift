@@ -1586,6 +1586,8 @@ let koreanStrings: [String: String] = [
     "Enter a public HTTPS link to the enterprise installation manifest.": "기업용 설치 매니페스트의 공개 HTTPS 링크를 입력하세요.",
     "Couldn't open iOS installation. Check the manifest link and try again.": "iOS 설치를 열 수 없습니다. 매니페스트 링크를 확인한 후 다시 시도하세요.",
     "Installation requested. Confirm it when iOS asks.": "설치를 요청했습니다. iOS에 확인 메시지가 표시되면 확인하세요.",
+    "The update package could not be verified. Check for updates again.": "업데이트 패키지를 검증할 수 없습니다. 업데이트를 다시 확인하세요.",
+    "The signed update cannot replace this copy. Choose the original signing team, then try again.": "서명한 업데이트로 현재 앱을 덮어쓸 수 없습니다. 기존 서명 팀을 선택하고 다시 시도하세요.",
     "Download preview IPA": "미리 보기 IPA 다운로드",
     "Check for updates":
         "업데이트 확인",

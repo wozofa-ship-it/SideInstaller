@@ -203,6 +203,8 @@ let chineseStrings: [String: String] = [
     "Enter a public HTTPS link to the enterprise installation manifest.": "请输入企业应用安装清单的公开 HTTPS 链接。",
     "Couldn't open iOS installation. Check the manifest link and try again.": "无法打开 iOS 安装。请检查清单链接后重试。",
     "Installation requested. Confirm it when iOS asks.": "已发起安装，请在 iOS 弹出提示时确认。",
+    "The update package could not be verified. Check for updates again.": "更新包校验失败。请重新检查更新。",
+    "The signed update cannot replace this copy. Choose the original signing team, then try again.": "签名后的更新包无法覆盖当前副本。请选择原来的签名团队后重试。",
     "Download preview IPA": "下载测试版 IPA",
     "Preview build. This check covers stable releases only.": "当前是测试构建，此处仅检查正式版更新。",
     "The pairing connection could not be opened over cellular.": "蜂窝网络下未能建立配对连接。",

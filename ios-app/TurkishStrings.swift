@@ -1537,6 +1537,8 @@ let turkishStrings: [String: String] = [
     "Enter a public HTTPS link to the enterprise installation manifest.": "Kurumsal yükleme bildiriminin herkese açık HTTPS bağlantısını girin.",
     "Couldn't open iOS installation. Check the manifest link and try again.": "iOS yüklemesi açılamadı. Bildirim bağlantısını kontrol edip yeniden deneyin.",
     "Installation requested. Confirm it when iOS asks.": "Yükleme istendi. iOS sorduğunda onaylayın.",
+    "The update package could not be verified. Check for updates again.": "Güncelleme paketi doğrulanamadı. Güncellemeleri yeniden denetleyin.",
+    "The signed update cannot replace this copy. Choose the original signing team, then try again.": "İmzalanan güncelleme bu kopyanın yerini alamaz. İlk imzalama takımını seçip yeniden deneyin.",
     "Download preview IPA": "Önizleme IPA’sını indir",
     "Check for updates":
         "Güncellemeleri denetle",
