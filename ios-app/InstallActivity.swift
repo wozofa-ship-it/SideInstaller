@@ -143,6 +143,7 @@ final class InstallActivity {
         let engine = Engine.shared
         withObservationTracking {
             _ = engine.waitingForSigningRecovery
+            _ = engine.waitingForInstallForeground
             _ = engine.stepStates
             _ = engine.installProgress
             _ = engine.isCancelling
@@ -320,6 +321,9 @@ final class InstallActivity {
                 : L("This Apple ID doesn't have enough App IDs left: this app needs %d, and %d are left. Each one counts for 7 days, so wait for some to expire or sign in with another Apple ID.",
                     cost.cost, cost.available ?? 0)
             return (L("App IDs for this app"), detail, "number.square.fill")
+        }
+        if engine.waitingForInstallForeground {
+            return (L("Paused"), L("Open SideInstaller to finish the install."), "pause.fill")
         }
         if engine.waitingForSigningRecovery {
             return (L("Paused"), L("Return to SideInstaller to retry signing when the network is available."), "wifi")

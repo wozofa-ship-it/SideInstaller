@@ -600,6 +600,7 @@ final class Engine {
     /// of looking stuck. Flipped from the device queue via `setMain`.
     var waitingForPairingPort = false
     private(set) var waitingForSigningRecovery = false
+    private(set) var waitingForInstallForeground = false
 
     /// True while the tunnel is being brought up (F-1, 0.9.204 — Seal's
     /// `waitingForLocalDevVPN`): the built-in start or the LocalDevVPN
@@ -4161,18 +4162,34 @@ final class Engine {
         // L3 (0.9.195): the install re-dials on its own entry — the
         // keepalive's job is done, and its probes must not queue behind the
         // install.
-        try await InstallActivity.shared.waitForExecutionTime()
+        let activity = InstallActivity.shared
+        try await activity.waitForExecutionTime()
         stopLinkKeepalive()
         guard let bundle = signedAppPath else { throw EngineError.message(L("No signed bundle to install.")) }
         setStep(.install, .active)
         installProgress = 0
         let ip = deviceHost
         let path = pairingFilePath ?? PairingController.pairingFilePath()
-        func sendInstall(using staged: DeviceConnection.PrestagedBundle?) async throws {
-            try await InstallActivity.shared.waitForExecutionTime()
+        func connect() async throws {
             try await openDeviceLink { quick in
                 try self.connection.connect(deviceIP: ip, pairingFilePath: path, quickProbe: quick)
             }
+        }
+        func sendInstall(using staged: DeviceConnection.PrestagedBundle?) async throws {
+            try await activity.waitForExecutionTime()
+            let transition = activity.backgroundTransitions
+            let startedAway = UIApplication.shared.applicationState == .background
+            do {
+                try await connect()
+            } catch let error as DeviceConnection.TunnelError {
+                let interrupted = startedAway || activity.backgroundTransitions != transition
+                    || UIApplication.shared.applicationState == .background
+                guard interrupted, !error.repairingCouldHelp else { throw error }
+                log("The tunnel failed while switching apps, before installation was submitted.")
+                try await waitForInstallForeground()
+                try await connect()
+            }
+            try await activity.waitForExecutionTime()
             try await onDeviceQueue {
                 self.log("Preparing signed bundle via AFC + installation_proxy …")
                 try self.connection.installSignedApp(bundlePath: bundle, prestaged: staged)
@@ -4188,6 +4205,7 @@ final class Engine {
                 let linkAlive = try await onDeviceQueue { self.connection.tunnelAnswers() }
                 guard !linkAlive else { throw preparation.underlying }
                 log("Install preparation lost the device link before submission (\(short(preparation.underlying))). Reconnecting and retrying once.")
+                try await waitForInstallForeground()
                 do {
                     try await sendInstall(using: nil)
                 } catch let retry as DeviceConnection.InstallPreparationError {
@@ -4203,12 +4221,27 @@ final class Engine {
         setStep(.install, .done)
     }
 
+    @MainActor
+    private func waitForInstallForeground() async throws {
+        try Task.checkCancellation()
+        guard UIApplication.shared.applicationState != .active else { return }
+        waitingForInstallForeground = true
+        defer { waitingForInstallForeground = false }
+        while UIApplication.shared.applicationState != .active {
+            try await Task.sleep(for: .milliseconds(350))
+        }
+        try Task.checkCancellation()
+    }
+
     /// Starts copying the files signing won't change from the downloaded IPA
     /// into /PublicStaging, on the device queue while signing runs on its own.
     /// A failure only means the install uploads everything, as it used to.
     @MainActor
     private func startPrestage() {
         guard let ipa = downloadedIPAPath else { return }
+        // Only the real install needs the device link on mobile data.
+        // A speculative transfer would compete with cellular recovery.
+        guard NetworkStatus.links().wifi, UIApplication.shared.applicationState == .active else { return }
         let ip = deviceHost
         let rpPath = pairingFilePath ?? PairingController.pairingFilePath()
         prestage = Task { @MainActor in

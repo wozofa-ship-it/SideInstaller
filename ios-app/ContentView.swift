@@ -340,7 +340,7 @@ struct ContentView: View {
         if engine.waitingForSigningRecovery {
             return L("Return to SideInstaller to retry signing when the network is available.")
         }
-        if InstallActivity.shared.paused {
+        if InstallActivity.shared.paused || engine.waitingForInstallForeground {
             return L("Open SideInstaller to finish the install.")
         }
         let step = currentStep
