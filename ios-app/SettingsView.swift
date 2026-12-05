@@ -14,6 +14,7 @@ struct SettingsView: View {
     var logRequest: Binding<Bool> = .constant(false)
     var accountRequest: Binding<Bool> = .constant(false)
     var certRequest: Binding<Bool> = .constant(false)
+    var openInstall: (() -> Void)? = nil
     @Environment(Engine.self) private var engine
     /// Observed for the language picker, and to redraw on language change.
     @EnvironmentObject private var loc: Localizer
@@ -165,9 +166,11 @@ struct SettingsView: View {
                             Button(L("Done")) { dismiss() }
                         }
                     }
+                    installToolbar
                 }
                 .navigationDestination(for: Page.self) { page in
                     destination(for: page)
+                        .toolbar { installToolbar }
                 }
         }
         .sheet(item: $editorTarget) { AccountEditor(target: $0) }
@@ -202,6 +205,23 @@ struct SettingsView: View {
         }
         .onChange(of: enterpriseRequest.wrappedValue, initial: true) { _, requested in
             if requested { open(.enterprise, request: enterpriseRequest) }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var installToolbar: some ToolbarContent {
+        if let openInstall, engine.isRunning || engine.overallProgress > 0
+            || engine.finished || !engine.popups.isEmpty {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: openInstall) {
+                    if engine.isRunning {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.down.app")
+                    }
+                }
+                .accessibilityLabel(L("Install"))
+            }
         }
     }
 

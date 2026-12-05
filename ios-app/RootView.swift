@@ -275,8 +275,8 @@ struct RootView: View {
                 }
         }
         // Over the tab bar too, so the whole app dims behind the popups.
-        .popupStack(showInstallSheet ? otherEntries : entries,
-                    onBackdropTap: showInstallSheet ? otherBackdropTap : backdropTap) { entry in
+        .popupStack(showInstallSheet || page == .settings ? otherEntries : entries,
+                    onBackdropTap: showInstallSheet || page == .settings ? otherBackdropTap : backdropTap) { entry in
             card(for: entry)
         }
         .onChange(of: popups) { old, new in
@@ -408,6 +408,20 @@ struct RootView: View {
     }
 
     private var tabs: some View {
+        VStack(spacing: 0) {
+            tabPages
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !showingKeyboard { tabBar }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            showingKeyboard = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            showingKeyboard = false
+        }
+    }
+
+    private var tabPages: some View {
         TabView(selection: tabSelection) {
             FilesTabView(openInstall: openInstallSheet)
                 .toolbar(.hidden, for: .tabBar)
@@ -427,25 +441,16 @@ struct RootView: View {
                 .tag(Page.downloads)
             SettingsView(isTab: true, enterpriseRequest: $settingsEnterpriseRequest,
                          logRequest: $settingsLogRequest, accountRequest: $settingsAccountRequest,
-                         certRequest: $settingsCertRequest)
+                         certRequest: $settingsCertRequest, openInstall: openInstallSheet)
                 .toolbar(.hidden, for: .tabBar)
                 .tabItem { Label(Page.settings.title, systemImage: Page.settings.symbol) }
                 .tag(Page.settings)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !showingKeyboard { tabBar }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            showingKeyboard = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            showingKeyboard = false
         }
     }
 
     private var tabBar: some View {
         VStack(spacing: 0) {
-            InstallShortcut(open: openInstallSheet)
+            if page != .settings { InstallShortcut(open: openInstallSheet) }
             Divider()
             HStack(spacing: 4) {
                 ForEach(Page.allCases, id: \.self) { destination in
@@ -455,7 +460,9 @@ struct RootView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
         }
-        .background(Color(uiColor: .systemBackground))
+        .background {
+            Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom)
+        }
         .accessibilityElement(children: .contain)
     }
 

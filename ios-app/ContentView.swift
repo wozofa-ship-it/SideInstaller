@@ -190,7 +190,7 @@ struct ContentView: View {
                 }
                 settingsToolbarItem(isPresented: $showSettings)
             }
-            .sheet(isPresented: $showSettings) { SettingsView() }
+            .fullScreenCover(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $showImporter) {
                 FileImporterRepresentableView(allowedContentTypes: [.ipa]) { urls in
                     guard let url = urls.first else { return }   // empty means cancelled
