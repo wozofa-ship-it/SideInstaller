@@ -37,8 +37,6 @@ struct SettingsView: View {
     /// Owned here; a new instance just rescans the disk.
     // U-UI：webdavCard 从 ToolsView 搬来（共享开关的唯一 Owner）。
     @StateObject private var webdav = CZFWebDAVServer.shared
-    /// U-UI：关于区“关于”行打开 AboutView 的开关。
-    @State private var showingAbout = false
     /// The IPA the user swiped to delete, pending confirmation.
     /// The Apple ID the user swiped to remove, pending confirmation.
     @State private var pendingRemove: SavedAccount?
@@ -118,7 +116,7 @@ struct SettingsView: View {
     }
 
     private enum Page: Hashable {
-        case account, enterprise, certificates, network, installation, appearance, location, jit, tools, storage, log
+        case account, enterprise, certificates, network, installation, appearance, location, jit, tools, storage, log, about
 
         var title: String {
             switch self {
@@ -133,6 +131,7 @@ struct SettingsView: View {
             case .tools: L("More tools")
             case .storage: L("Storage and maintenance")
             case .log: L("查看日志")
+            case .about: L("About")
             }
         }
 
@@ -149,6 +148,7 @@ struct SettingsView: View {
             case .tools: "wrench.and.screwdriver"
             case .storage: "internaldrive"
             case .log: "doc.text.magnifyingglass"
+            case .about: "info.circle"
             }
         }
     }
@@ -174,7 +174,6 @@ struct SettingsView: View {
                 }
         }
         .sheet(item: $editorTarget) { AccountEditor(target: $0) }
-        .sheet(isPresented: $showingAbout) { AboutView() }
         .alert(L("Remove this Apple ID?"),
                isPresented: Binding(get: { pendingRemove != nil },
                                     set: { if !$0 { pendingRemove = nil } })) {
@@ -245,10 +244,7 @@ struct SettingsView: View {
             }
             Section {
                 settingsLink(.log)
-                Button { showingAbout = true } label: {
-                    settingsRow(L("About"), icon: "info.circle", detail: aboutVersionText)
-                }
-                .buttonStyle(.plain)
+                settingsLink(.about, detail: aboutVersionText)
             }
         }
         .listStyle(.insetGrouped)
@@ -304,6 +300,8 @@ struct SettingsView: View {
             LocationView(manager: locationManager)
         case .jit:
             JITView(manager: jitManager)
+        case .about:
+            AboutView()
         default:
             List {
                 settingsContent(for: page)
@@ -338,7 +336,7 @@ struct SettingsView: View {
             toolsSection
         case .log:
             logSection
-        case .enterprise, .certificates, .storage, .location, .jit:
+        case .enterprise, .certificates, .storage, .location, .jit, .about:
             EmptyView()
         }
     }

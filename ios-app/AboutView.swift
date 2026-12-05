@@ -2,8 +2,7 @@ import SwiftUI
 import UIKit
 import CoreImage.CIFilterBuiltins
 
-/// About tab: version, project links and credits. Owns its `NavigationStack`
-/// for the settings toolbar.
+/// Version, project links and credits inside the settings navigation stack.
 struct AboutView: View {
     /// Observed so labels redraw when the language changes.
     @EnvironmentObject private var loc: Localizer
@@ -18,7 +17,6 @@ struct AboutView: View {
     // `Engine.shared` inside `selfUpdateProgressText`, and that read
     // happens during this view's body evaluation, so the view tracks it.
 
-    @State private var showSettings = false
     @State private var showCrypto = false
     @State private var showReport = false
     /// True while a manual update check is in flight.
@@ -49,42 +47,38 @@ struct AboutView: View {
     @State private var deferredSelfUpdateChoice: CZFSignIdentity?
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    header
-                    updateCheck
-                    if isPreviewBuild {
-                        AboutRow(systemImage: "arrow.down.to.line",
-                                 title: L("Download preview IPA"),
-                                 urlString: UpdateChecker.previewDownloadURL)
-                    }
-                } footer: {
-                    Text(L("SideInstaller installs SideStore and LiveContainer straight onto your iPhone, with no PC involved."))
+        List {
+            Section {
+                header
+                updateCheck
+                if isPreviewBuild {
+                    AboutRow(systemImage: "arrow.down.to.line",
+                             title: L("Download preview IPA"),
+                             urlString: UpdateChecker.previewDownloadURL)
                 }
-                Section(L("Links")) {
-                    links
-                }
-                Section {
-                    DisclosureGroup(L("Special thanks")) { thanks }
-                    DisclosureGroup(L("Built with")) { builtWith }
-                }
+            } footer: {
+                Text(L("SideInstaller installs SideStore and LiveContainer straight onto your iPhone, with no PC involved."))
             }
-            .listStyle(.insetGrouped)
-            .listSectionSpacing(12)
-            .navigationTitle(L("About"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { settingsToolbarItem(isPresented: $showSettings) }
-            .sheet(isPresented: $showSettings) { SettingsView() }
-            .sheet(isPresented: $showCrypto) { CryptoDonationsView() }
-            .sheet(isPresented: $showReport) { ReportProblemView() }
-            .sheet(isPresented: $showingSigningChoice, onDismiss: { runDeferredSelfUpdateChoice() }) {
-                CertificateChoiceSheet(
-                    onChoose: { deferredSelfUpdateChoice = $0; showingSigningChoice = false },
-                    onCancel: { showingSigningChoice = false },
-                    isSelfUpdate: true
-                )
+            Section(L("Links")) {
+                links
             }
+            Section {
+                DisclosureGroup(L("Special thanks")) { thanks }
+                DisclosureGroup(L("Built with")) { builtWith }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(12)
+        .navigationTitle(L("About"))
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showCrypto) { CryptoDonationsView() }
+        .sheet(isPresented: $showReport) { ReportProblemView() }
+        .sheet(isPresented: $showingSigningChoice, onDismiss: { runDeferredSelfUpdateChoice() }) {
+            CertificateChoiceSheet(
+                onChoose: { deferredSelfUpdateChoice = $0; showingSigningChoice = false },
+                onCancel: { showingSigningChoice = false },
+                isSelfUpdate: true
+            )
         }
     }
 

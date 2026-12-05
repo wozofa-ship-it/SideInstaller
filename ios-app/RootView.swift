@@ -157,6 +157,12 @@ struct RootView: View {
     @State private var showInstallSheet = false
     /// C31：2FA 弹着时安装页暂缓打开的待处理标志（反方向）。
     @State private var showInstallSheetPending = false
+
+    private enum SettingsRoute {
+        case activityLog, account, certificates
+    }
+
+    @State private var settingsAfterInstallDismiss: SettingsRoute?
     /// U-UI：文件页/源页“签名”动作要求打开设置里的企业证书页时置位；
     /// SettingsView 的企业区 NavigationLink 认它，打开后自己清掉。
     @State private var settingsEnterpriseRequest = false
@@ -202,32 +208,14 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: Engine.revealDownload)) { _ in
             page = .downloads
         }
-        // P0-2 (0.9.185): the error popup's "View log" — the install
-        // sheet would cover the tab, so close it first (the 2FA
-        // handling below does the same), then switch to Settings
-        // and let the log section scroll itself into view.
         .onReceive(NotificationCenter.default.publisher(for: Engine.revealLog)) { _ in
-            showInstallSheet = false
-            showInstallSheetPending = false
-            page = .settings
-            settingsLogRequest = true
+            revealSettings(.activityLog)
         }
-        // P1-1/P1-4 (0.9.186): the install checklist's and the failed
-        // refresh row's "Go to Settings" — same shape as revealLog,
-        // landing on the Account section instead of the log.
         .onReceive(NotificationCenter.default.publisher(for: Engine.revealAccount)) { _ in
-            showInstallSheet = false
-            showInstallSheetPending = false
-            page = .settings
-            settingsAccountRequest = true
+            revealSettings(.account)
         }
-        // P1-4 (0.9.186): the failed refresh row's "Go to the
-        // Certificates page" — same shape, opening that page.
         .onReceive(NotificationCenter.default.publisher(for: Engine.revealCertificates)) { _ in
-            showInstallSheet = false
-            showInstallSheetPending = false
-            page = .settings
-            settingsCertRequest = true
+            revealSettings(.certificates)
         }
         // U-UI：文件页/源页把 IPA 交给企业证书页时（CertWorkspace.openEnterpriseSign），
         // 切到设置 tab 并让企业区自动打开；标志由这里清掉，只触发一次。
@@ -268,7 +256,7 @@ struct RootView: View {
             engine.certificateToImport = nil
             certManager.importCertificate(request)
         }
-        .fullScreenCover(isPresented: $showInstallSheet) {
+        .fullScreenCover(isPresented: $showInstallSheet, onDismiss: openSettingsAfterInstall) {
             ContentView()
                 .popupStack(installEntries, onBackdropTap: installBackdropTap) { entry in
                     card(for: entry)
@@ -368,12 +356,33 @@ struct RootView: View {
         }
     }
 
-    /// C31：安装页与登录 sheet 不能同时 present——登录 sheet 弹着时
-    /// 只记 pending，等登录 sheet 清掉再补开安装页（否则 UIKit 静默
-    /// 丢弃 present）。
-    /// 0.9.197：登录 sheet 是两张——2FA 与选队（`engine.signInAccount`
-    /// 在此基底不存在，登录 sheet 由 `twoFactor` + `teamQuestion` 驱动，
-    /// 见 `signInSheet`），任一张在都暂存。
+    /// Navigate after the install cover has dismissed, so the destination is visible.
+    private func revealSettings(_ route: SettingsRoute) {
+        page = .settings
+        showInstallSheetPending = false
+        if showInstallSheet || settingsAfterInstallDismiss != nil {
+            settingsAfterInstallDismiss = route
+            showInstallSheet = false
+        } else {
+            openSettings(route)
+        }
+    }
+
+    private func openSettingsAfterInstall() {
+        guard let route = settingsAfterInstallDismiss else { return }
+        settingsAfterInstallDismiss = nil
+        openSettings(route)
+    }
+
+    private func openSettings(_ route: SettingsRoute) {
+        switch route {
+        case .activityLog: settingsLogRequest = true
+        case .account: settingsAccountRequest = true
+        case .certificates: settingsCertRequest = true
+        }
+    }
+
+    /// Wait for the active sign-in sheet before opening the install cover.
     private func openInstallSheet() {
         if engine.twoFactor != nil || engine.teamQuestion != nil {
             showInstallSheetPending = true
