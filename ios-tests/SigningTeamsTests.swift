@@ -92,3 +92,26 @@ struct InstalledSignatureIdentityTests {
         #expect(missing.entries.first?.profiles.isEmpty == true)
     }
 }
+
+@Suite("Signing transport recovery")
+struct SigningTransportRecoveryTests {
+    @Test("A transport failure can wait for the foreground", arguments: [
+        "tcp connect error: Connection reset by peer",
+        "error sending request for url: operation timed out",
+        "error sending request: unexpected EOF",
+        "DNS error: temporary failure in name resolution"
+    ])
+    func transientNetworkError(value: String) {
+        #expect(Engine.isRetryableSigningTransportError(value))
+    }
+
+    @Test("Account and package failures are not transport retries", arguments: [
+        "Apple returned error 9120: no App IDs left",
+        "Provisioning profile is already expired",
+        "HTTP 403 Forbidden",
+        "Code signing operation timed out"
+    ])
+    func otherError(value: String) {
+        #expect(!Engine.isRetryableSigningTransportError(value))
+    }
+}

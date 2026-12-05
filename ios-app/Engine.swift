@@ -3421,42 +3421,68 @@ final class Engine {
     @MainActor
     private func signInstallApp(ipa: String?) async throws {
         let activity = InstallActivity.shared
-        try await activity.waitForExecutionTime()
-        // A reconnect before signing can have turned on Airplane Mode again.
-        try await MobileDataMode.shared.requireInternet(.signing)
-        let backgroundTransitions = activity.backgroundTransitions
-        do {
-            try await signApp(ipa: ipa)
-        } catch EngineError.signingConnectionUnavailable {
-            guard activity.backgroundTransitions != backgroundTransitions
-                    || UIApplication.shared.applicationState == .background else {
-                throw EngineError.signingConnectionUnavailable
+        // Each retry needs its own interruption. Cap retries for the whole run.
+        for attempt in 0...2 {
+            let startingTransition = activity.backgroundTransitions
+            let startedAway = UIApplication.shared.applicationState != .active
+            try await activity.waitForExecutionTime()
+            try await MobileDataMode.shared.requireInternet(.signing)
+            try Task.checkCancellation()
+            do {
+                try await signApp(ipa: ipa)
+                return
+            } catch EngineError.signingConnectionUnavailable {
+                let interrupted = startedAway || activity.backgroundTransitions != startingTransition
+                    || UIApplication.shared.applicationState != .active
+                guard interrupted, attempt < 2 else { throw EngineError.signingConnectionUnavailable }
+                log("Signing lost its connection around a background transition. Keeping the install and waiting for the foreground (retry \(attempt + 1)/2).")
+                try await waitForSigningNetwork()
             }
-            log("Signing could not open a network connection after switching apps. Waiting to retry in the foreground.")
-            waitingForSigningRecovery = true
-            defer { waitingForSigningRecovery = false }
+        }
+    }
+
+    @MainActor
+    private func waitForSigningNetwork() async throws {
+        let activity = InstallActivity.shared
+        let clock = ContinuousClock()
+        waitingForSigningRecovery = true
+        defer { waitingForSigningRecovery = false }
+        while true {
             while UIApplication.shared.applicationState != .active {
                 try await Task.sleep(for: .milliseconds(400))
             }
-            try Task.checkCancellation()
+            let transition = activity.backgroundTransitions
             try await MobileDataMode.shared.requireInternet(.signing)
-            let deadline = Date().addingTimeInterval(10)
-            while Date() < deadline {
+            let deadline = clock.now.advanced(by: .seconds(15))
+            while UIApplication.shared.applicationState == .active, activity.backgroundTransitions == transition {
                 try Task.checkCancellation()
-                if await NetworkStatus.internetPath().status == .satisfied {
+                let path = await NetworkStatus.internetPath()
+                guard UIApplication.shared.applicationState == .active,
+                      activity.backgroundTransitions == transition else { break }
+                if path.status == .satisfied {
                     try Task.checkCancellation()
-                    guard UIApplication.shared.applicationState == .active else {
-                        throw EngineError.signingConnectionUnavailable
-                    }
-                    waitingForSigningRecovery = false
-                    log("Back in SideInstaller with an internet path — retrying signing once.")
-                    try await signApp(ipa: ipa)
+                    log("In the foreground with an internet path — retrying signing.")
                     return
                 }
+                if clock.now >= deadline { throw EngineError.signingConnectionUnavailable }
                 try await Task.sleep(for: .milliseconds(500))
             }
-            throw EngineError.signingConnectionUnavailable
         }
+    }
+
+    nonisolated static func isRetryableSigningTransportError(_ raw: String) -> Bool {
+        let detail = raw.lowercased()
+        let interruptions = [
+            "connection refused", "connection reset", "connection aborted", "broken pipe",
+            "network is unreachable", "network is down", "not connected to the internet",
+            "failed to lookup address", "dns error", "temporary failure in name resolution",
+            "network connection was lost", "no route to host",
+        ]
+        if interruptions.contains(where: { detail.contains($0) }) { return true }
+        let hasTransportContext = ["error sending request", "tcp connect", "transport error", "network error"]
+            .contains { detail.contains($0) }
+        return hasTransportContext && ["timed out", "timeout", "unexpected eof", "connection closed"]
+            .contains { detail.contains($0) }
     }
 
     @MainActor
@@ -3572,9 +3598,7 @@ final class Engine {
             if Self.isDeviceRegistrationError(msg) {
                 throw EngineError.deviceRegistration(udid: udid, raw: msg)
             }
-            let detail = msg.lowercased()
-            if detail.contains("connection refused") || detail.contains("network is unreachable")
-                || detail.contains("failed to lookup address") || detail.contains("dns error") {
+            if Self.isRetryableSigningTransportError(msg) {
                 throw EngineError.signingConnectionUnavailable
             }
             throw EngineError.message(L("Signing failed: %@", friendlyRustError(msg)))
